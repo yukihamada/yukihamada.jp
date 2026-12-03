@@ -8187,12 +8187,36 @@ function initGame(winEl) {
     }
   }
 
+  // Speak with the owner's KOE voice when available; fall back to browser TTS.
   function kvaSpeak(text) {
-    if (!window.speechSynthesis || !callActive) { if (callActive) kvaListen(); return; }
-    window.speechSynthesis.cancel();
+    if (!callActive) return;
     speaking = true;
     kvaSetUI('speaking');
-    const clean = text.replace(/[*_`#>]/g, '').slice(0, 700);
+    const clean = text.replace(/[*_`#>]/g, '').slice(0, 600);
+    if (!clean) { speaking = false; if (callActive) kvaListen(); else kvaSetUI('idle'); return; }
+    // Try KOE voice first (cached server-side after first play).
+    if (window._koeAudio) { try { window._koeAudio.pause(); } catch(_) {} }
+    fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean })
+    }).then(r => { if (!r.ok) throw new Error('tts'); return r.blob(); })
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        window._koeAudio = audio;
+        audio.onended = audio.onerror = () => {
+          URL.revokeObjectURL(url); speaking = false;
+          if (callActive) kvaListen(); else kvaSetUI('idle');
+        };
+        audio.play().catch(() => { URL.revokeObjectURL(url); kvaSpeakFallback(clean); });
+      })
+      .catch(() => kvaSpeakFallback(clean));
+  }
+
+  function kvaSpeakFallback(clean) {
+    if (!window.speechSynthesis) { speaking = false; if (callActive) kvaListen(); else kvaSetUI('idle'); return; }
+    window.speechSynthesis.cancel();
     const utt = new SpeechSynthesisUtterance(clean);
     utt.lang = 'ja-JP'; utt.rate = 1.05; utt.pitch = 1.0;
     const voices = speechSynthesis.getVoices();

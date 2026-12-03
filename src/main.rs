@@ -170,6 +170,9 @@ struct AppState {
     chat_rate_limit: Mutex<HashMap<String, Vec<u64>>>,
     // MCP rate limit (separate bucket)
     mcp_rate_limit: Mutex<HashMap<String, Vec<u64>>>,
+    // KOE voice: text→mp3 cache (text hash → mp3 bytes) + a global daily spend guard.
+    tts_cache: Mutex<HashMap<String, std::sync::Arc<Vec<u8>>>>,
+    tts_daily: Mutex<(u64, u64)>, // (day_epoch, credits_spent_today)
     // Optional MCP API key for authenticated access
     mcp_key: Option<String>,
     // m5 HITL server URL (auto-registered by m5)
@@ -7209,6 +7212,165 @@ async fn admin_ai_suggest(
     }
 }
 
+// ── KOE Voice TTS ──
+// Synthesize text with the owner's KOE voice via teai's voice API.
+// Cached by text hash (free replays) and guarded by a per-IP rate limit plus a
+// global daily credit budget so the public site can never run up unbounded cost.
+#[derive(serde::Deserialize)]
+struct TtsReq {
+    text: String,
+}
+
+const TTS_DAILY_CREDIT_CAP: u64 = 400; // hard ceiling per UTC day (~50 synth)
+const TTS_MAX_CHARS: usize = 600;      // matches KOE standard mode limit
+
+async fn tts_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<TtsReq>,
+) -> Response {
+    let ip = extract_ip(&headers);
+    // Per-IP: at most 6 syntheses per minute (cache hits don't count).
+    let text: String = req.text.chars().take(TTS_MAX_CHARS).collect();
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "empty"}))).into_response();
+    }
+
+    let key = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(text.as_bytes());
+        format!("{:x}", h.finalize())
+    };
+
+    // Cache hit → serve immediately, no cost.
+    if let Some(bytes) = state.tts_cache.lock().unwrap().get(&key).cloned() {
+        return audio_response(bytes);
+    }
+
+    // Rate limit only actual synthesis.
+    if rate_limited(&state.chat_rate_limit, &format!("tts:{ip}"), 6, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({"error": "rate"}))).into_response();
+    }
+
+    let Some(api_key) = state.anthropic_key.clone() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error": "tts not configured"}))).into_response();
+    };
+
+    // Daily global budget guard.
+    let today = now_secs() / 86400;
+    {
+        let mut d = state.tts_daily.lock().unwrap();
+        if d.0 != today { *d = (today, 0); }
+        if d.1 >= TTS_DAILY_CREDIT_CAP {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error": "daily budget reached"}))).into_response();
+        }
+    }
+
+    let client = reqwest::Client::new();
+    let auth = format!("Bearer {}", api_key);
+    let rid = uuid_simple();
+
+    // 1) quote
+    let credits: u64 = match client.post("https://teai.io/api/v1/voice/quote")
+        .header("Authorization", &auth)
+        .json(&serde_json::json!({"voice": "yukihamada"}))
+        .timeout(std::time::Duration::from_secs(15))
+        .send().await
+    {
+        Ok(r) => r.json::<serde_json::Value>().await.ok()
+            .and_then(|v| v["credits"].as_u64()).unwrap_or(8),
+        Err(_) => 8,
+    };
+
+    // 2) generate
+    let gen = client.post("https://teai.io/api/v1/voice/generate")
+        .header("Authorization", &auth)
+        .json(&serde_json::json!({
+            "voice": "yukihamada", "text": text, "request_id": rid,
+            "confirmed_credits": credits, "speed": 1.0, "lang": "ja"
+        }))
+        .timeout(std::time::Duration::from_secs(20))
+        .send().await;
+    if !matches!(&gen, Ok(r) if r.status().is_success()) {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error": "generate failed"}))).into_response();
+    }
+
+    // 3) poll until complete
+    let mut audio: Option<Vec<u8>> = None;
+    for _ in 0..30 {
+        let state_str = match client.get(format!("https://teai.io/api/v1/voice/purchases/{}", rid))
+            .header("Authorization", &auth)
+            .timeout(std::time::Duration::from_secs(10))
+            .send().await
+        {
+            Ok(r) => r.json::<serde_json::Value>().await.ok()
+                .and_then(|v| v["state"].as_str().map(|s| s.to_string())),
+            Err(_) => None,
+        };
+        match state_str.as_deref() {
+            Some("complete") => {
+                if let Ok(r) = client.get(format!("https://teai.io/api/v1/voice/purchases/{}/audio", rid))
+                    .header("Authorization", &auth)
+                    .timeout(std::time::Duration::from_secs(15))
+                    .send().await
+                {
+                    if let Ok(b) = r.bytes().await {
+                        if b.len() > 1000 { audio = Some(b.to_vec()); }
+                    }
+                }
+                break;
+            }
+            Some("failed") | Some("error") => break,
+            _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+
+    let Some(bytes) = audio else {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error": "audio not ready"}))).into_response();
+    };
+
+    // Record spend + cache (bounded).
+    {
+        let mut d = state.tts_daily.lock().unwrap();
+        if d.0 == today { d.1 = d.1.saturating_add(credits); }
+    }
+    {
+        let mut c = state.tts_cache.lock().unwrap();
+        if c.len() > 500 { c.clear(); } // simple bound
+        c.insert(key, std::sync::Arc::new(bytes.clone()));
+    }
+    audio_response(std::sync::Arc::new(bytes))
+}
+
+fn audio_response(bytes: std::sync::Arc<Vec<u8>>) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (axum::http::header::CONTENT_TYPE, "audio/mpeg"),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        bytes.as_ref().clone(),
+    ).into_response()
+}
+
+fn uuid_simple() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let pid = std::process::id();
+    let r: u64 = rand_u64();
+    format!("yjp-{:x}-{:x}-{:x}", n, pid, r)
+}
+
+fn rand_u64() -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos().hash(&mut h);
+    std::process::id().hash(&mut h);
+    h.finish()
+}
+
 // ── MCP Server (Model Context Protocol) ──
 
 #[derive(serde::Deserialize)]
@@ -7962,6 +8124,8 @@ async fn main() {
         newsletter_auth_attempts: Mutex::new(HashMap::new()),
         chat_rate_limit: Mutex::new(HashMap::new()),
         mcp_rate_limit: Mutex::new(HashMap::new()),
+        tts_cache: Mutex::new(HashMap::new()),
+        tts_daily: Mutex::new((0, 0)),
         m5_url: Mutex::new(m5_initial_url),
         m5_register_token,
         m5_hitl_token,
@@ -8217,6 +8381,8 @@ async fn main() {
         .route("/yukiterm", get(yukiterm_script))
         .route("/chat", get(chat_page))
         .route("/api/chat", post(chat_handler))
+        .route("/api/tts", post(tts_handler))
+        .route("/api/tts", axum::routing::options(options_cors))
         .route("/api/chat", axum::routing::options(options_cors))
         .route("/api/m5/register", post(m5_register_handler))
         .route("/api/m5/status", get(m5_status_handler))
