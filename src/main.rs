@@ -153,6 +153,9 @@ struct AppState {
     charin_api_key: Option<String>,
     newsletter_admin_token: Option<String>,
     anthropic_key: Option<String>,
+    // Base URL for the Anthropic-compatible API (default api.anthropic.com).
+    // Set ANTHROPIC_BASE_URL to route through a compatible gateway (e.g. teai).
+    anthropic_base_url: String,
     // Fanclub auth: OTP store (email → (code, expiry_secs_since_epoch, attempts))
     otp_store: Mutex<HashMap<String, (String, u64, u8)>>,
     // Session store (token → (email, expiry_secs_since_epoch))
@@ -6324,7 +6327,7 @@ async fn run_agentic_chat_with_progress(
     let mut msgs = initial_msgs;
 
     for _ in 0..3 {
-        let resp: serde_json::Value = client.post("https://api.anthropic.com/v1/messages")
+        let resp: serde_json::Value = client.post(format!("{}/v1/messages", state.anthropic_base_url))
             .header("x-api-key", api_key)
             .header("anthropic-version", "2023-06-01")
             .timeout(std::time::Duration::from_secs(30))
@@ -7189,7 +7192,7 @@ async fn admin_ai_suggest(
     });
 
     match reqwest::Client::new()
-        .post("https://api.anthropic.com/v1/messages")
+        .post(format!("{}/v1/messages", state.anthropic_base_url))
         .header("x-api-key", &api_key)
         .header("anthropic-version", "2023-06-01")
         .json(&payload)
@@ -7918,6 +7921,9 @@ async fn main() {
     let charin_api_key = std::env::var("CHARIN_API_KEY").ok().filter(|s| !s.is_empty());
     let newsletter_admin_token = std::env::var("NEWSLETTER_ADMIN_TOKEN").ok().filter(|s| !s.is_empty());
     let anthropic_key = std::env::var("ANTHROPIC_API_KEY").ok().filter(|s| !s.is_empty());
+    let anthropic_base_url = std::env::var("ANTHROPIC_BASE_URL").ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.anthropic.com".to_string());
     let mcp_key = std::env::var("MCP_API_KEY").ok().filter(|s| !s.is_empty());
     let m5_register_token = std::env::var("M5_REGISTER_TOKEN").ok().filter(|s| !s.is_empty());
     let m5_hitl_token = std::env::var("M5_HITL_TOKEN").ok().filter(|s| !s.is_empty());
@@ -7948,7 +7954,7 @@ async fn main() {
     println!("Loaded {} fanclub + {} dash sessions from disk", fanclub_sessions_init.len(), dash_sessions_init.len());
     let state = Arc::new(AppState {
         posts, tags, stripe_key, resend_key, stripe_webhook_secret, charin_api_key,
-        newsletter_admin_token, anthropic_key, mcp_key,
+        newsletter_admin_token, anthropic_key, anthropic_base_url, mcp_key,
         otp_store: Mutex::new(HashMap::new()),
         fanclub_sessions: Mutex::new(fanclub_sessions_init),
         otp_rate_limit: Mutex::new(HashMap::new()),
