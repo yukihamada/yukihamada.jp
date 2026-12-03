@@ -733,6 +733,7 @@
     padding: 4px 8px; font-size: 11px; transition: color 0.12s, border-color 0.12s;
   }
   .chat-reset-btn:hover { color: rgba(255,255,255,0.6); border-color: rgba(255,255,255,0.15); }
+  .chat-voice-toggle.on { color:#a78bfa; border-color:rgba(167,139,250,0.5); background:rgba(124,58,237,0.12); }
   .chat-msgs {
     flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px;
     min-height: 0;
@@ -3684,6 +3685,7 @@
           <div class="chat-name">濱田優貴 AI</div>
           <div class="chat-status" id="chat-status-text">● AI対応中</div>
         </div>
+        <button class="chat-reset-btn chat-voice-toggle" onclick="this.classList.toggle('on');if(!this.classList.contains('on'))window.koeStop();" title="声で読み上げ（本人の声）" style="margin-right:4px;font-size:14px;">🔊</button>
         <button class="chat-reset-btn" onclick="shareUrl('濱田優貴 — Enabler CEO · Builder', 'https://yukihamada.jp')" title="共有" style="margin-right:4px;font-size:14px;">⬆</button>
         <button class="chat-reset-btn" onclick="chatReset(this)">↺</button>
       </div>
@@ -6948,6 +6950,46 @@ window.addEventListener('load', () => {
 });
 
 // ════════════════════════════════════════════
+// KOE VOICE (shared) — speak any text in the owner's voice
+// ════════════════════════════════════════════
+(function() {
+  let curAudio = null;
+  function fallback(clean, onEnd) {
+    if (!window.speechSynthesis) { onEnd && onEnd(); return; }
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(clean);
+    utt.lang = 'ja-JP'; utt.rate = 1.05; utt.pitch = 1.0;
+    const vs = speechSynthesis.getVoices();
+    const ja = vs.find(v => v.lang.startsWith('ja') && v.localService) || vs.find(v => v.lang.startsWith('ja'));
+    if (ja) utt.voice = ja;
+    utt.onend = utt.onerror = () => onEnd && onEnd();
+    speechSynthesis.speak(utt);
+  }
+  // Speak `text` with the owner's KOE voice (server-side cached). onEnd fires when done.
+  window.koeSpeak = function(text, onEnd) {
+    const clean = (text || '').replace(/[*_`#>]/g, '').slice(0, 600).trim();
+    if (!clean) { onEnd && onEnd(); return; }
+    if (curAudio) { try { curAudio.pause(); } catch(_) {} curAudio = null; }
+    fetch('/api/tts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean })
+    }).then(r => { if (!r.ok) throw new Error('tts'); return r.blob(); })
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = new Audio(url);
+        curAudio = a;
+        a.onended = a.onerror = () => { URL.revokeObjectURL(url); onEnd && onEnd(); };
+        a.play().catch(() => { URL.revokeObjectURL(url); fallback(clean, onEnd); });
+      })
+      .catch(() => fallback(clean, onEnd));
+  };
+  window.koeStop = function() {
+    if (curAudio) { try { curAudio.pause(); } catch(_) {} curAudio = null; }
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch(_) {}
+  };
+})();
+
+// ════════════════════════════════════════════
 // CHAT APP
 // ════════════════════════════════════════════
 (function() {
@@ -7130,6 +7172,10 @@ window.addEventListener('load', () => {
           }
         }
         if (full) history.push({role:'assistant', content:full});
+        // Speak the reply in the owner's KOE voice (opt-in via 🔊 toggle)
+        if (full && winEl.querySelector('.chat-voice-toggle')?.classList.contains('on')) {
+          window.koeSpeak(full);
+        }
         if (!full && !botEl.textContent) { botEl.textContent = 'エラーが発生しました。'; botEl.classList.remove('chat-msg-thinking'); }
         // Start polling for Yuki's direct reply
         startPollAdminReply(sessionId);
