@@ -7361,11 +7361,21 @@ fn audio_response(bytes: std::sync::Arc<Vec<u8>>) -> Response {
 }
 
 fn uuid_simple() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let pid = std::process::id();
-    let r: u64 = rand_u64();
-    format!("yjp-{:x}-{:x}-{:x}", n, pid, r)
+    // RFC 4122 v4 UUID (lowercase) — teai's voice API requires this format.
+    let mut b = [0u8; 16];
+    let mut seed = rand_u64();
+    for chunk in b.chunks_mut(8) {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default().as_nanos() as u64;
+        chunk.copy_from_slice(&seed.to_le_bytes()[..chunk.len()]);
+    }
+    b[6] = (b[6] & 0x0f) | 0x40; // version 4
+    b[8] = (b[8] & 0x3f) | 0x80; // variant
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15]
+    )
 }
 
 fn rand_u64() -> u64 {
