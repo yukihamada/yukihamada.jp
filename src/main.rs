@@ -7294,7 +7294,12 @@ async fn tts_handler(
         .timeout(std::time::Duration::from_secs(20))
         .send().await;
     if !matches!(&gen, Ok(r) if r.status().is_success()) {
-        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error": "generate failed"}))).into_response();
+        let detail = match &gen {
+            Ok(r) => format!("status {}", r.status()),
+            Err(e) => format!("reqerr {}", e),
+        };
+        eprintln!("tts generate failed: {} (rid={})", detail, rid);
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error": "generate failed", "detail": detail}))).into_response();
     }
 
     // 3) poll until complete
