@@ -1005,6 +1005,30 @@
     text-shadow: 0 1px 8px rgba(0,0,0,0.6);
     pointer-events: none;
   }
+  .hero-desc {
+    font-size: clamp(13px, 1.4vw, 15px); font-weight: 500; letter-spacing: -0.01em;
+    color: rgba(255,255,255,0.78); max-width: 360px;
+    text-shadow: 0 1px 10px rgba(0,0,0,0.7);
+    line-height: 1.55; pointer-events: none;
+  }
+  .hero-products {
+    display: flex; flex-wrap: wrap; gap: 7px; max-width: 360px;
+    pointer-events: all;
+  }
+  .hero-product {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600;
+    color: rgba(255,255,255,0.82); text-decoration: none;
+    background: rgba(8,8,18,0.6); backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.12);
+    padding: 6px 11px; border-radius: 8px;
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+  }
+  .hero-product:hover {
+    background: rgba(232,160,76,0.16); border-color: rgba(232,160,76,0.4);
+    color: rgba(232,160,76,0.98);
+  }
   .hero-latest {
     display: flex; flex-direction: column; gap: 5px;
     background: rgba(8,8,18,0.72); backdrop-filter: blur(14px) saturate(1.3);
@@ -1740,7 +1764,8 @@
   .mh-av-placeholder { width: 52px; height: 52px; border-radius: 50%; background: rgba(232,160,76,0.12); display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
   .mh-name { font-size: 18px; font-weight: 700; color: #eaeaf2; letter-spacing: -0.3px; }
   .mh-role { font-size: 11.5px; color: rgba(150,150,165,0.85); margin-top: 3px; line-height: 1.5; }
-  .mh-tagline { font-size: 15px; font-weight: 600; color: rgba(232,160,76,0.95); margin-bottom: 14px; line-height: 1.5; }
+  .mh-tagline { font-size: 15px; font-weight: 600; color: rgba(232,160,76,0.95); margin-bottom: 8px; line-height: 1.5; }
+  .mh-desc { font-size: 12.5px; color: rgba(200,200,212,0.8); line-height: 1.55; margin-bottom: 14px; }
   .mh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
   .mh-btn {
     display: flex; align-items: center; gap: 6px;
@@ -2222,6 +2247,7 @@
       </div>
     </div>
     <div class="mh-tagline">建てて、残して、いいやつらと。</div>
+    <div class="mh-desc">AIの土台（teai / 先手 Sente）から、声・服・家・学び・場所まで。</div>
     <div class="mh-btns">
       <a class="mh-btn primary" onclick="openApp('about')">👤 About</a>
       <a class="mh-btn" onclick="openApp('blog')">📝 Blog</a>
@@ -2235,6 +2261,14 @@
   <div id="desktop-hero">
     <div class="hero-tagline">建てて、残して、<br>いいやつらと。</div>
     <div class="hero-sub">Enabler CEO / ex-Mercari CPO · Rust · Swift · 柔術</div>
+    <div class="hero-desc">AIの土台（teai / 先手 Sente）から、声・服・家・学び・場所まで。自分で使い続けたいものだけをつくっています。</div>
+    <div class="hero-products">
+      <a class="hero-product" href="https://teai.io" target="_blank" rel="noopener">teai</a>
+      <a class="hero-product" href="https://sente.teai.io" target="_blank" rel="noopener">先手 Sente</a>
+      <a class="hero-product" href="https://bim.house" target="_blank" rel="noopener">bim.house</a>
+      <a class="hero-product" href="https://jiuflow.art" target="_blank" rel="noopener">JiuFlow</a>
+      <a class="hero-product" href="https://solun.art" target="_blank" rel="noopener">SOLUNA</a>
+    </div>
     <div class="hero-latest" id="hero-latest" onclick="openApp('blog')">
       <div class="hero-latest-label">最新の記事</div>
       <div class="hero-latest-title" id="hero-latest-title">読み込み中…</div>
