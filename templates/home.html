@@ -1017,17 +1017,28 @@
   }
   .hero-product {
     display: inline-flex; align-items: center; gap: 5px;
-    font-size: 12px; font-weight: 600;
-    color: rgba(255,255,255,0.82); text-decoration: none;
-    background: rgba(8,8,18,0.6); backdrop-filter: blur(10px);
+    font-size: 12.5px; font-weight: 600; min-height: 44px;
+    color: rgba(255,255,255,0.9); text-decoration: none;
+    background: rgba(8,8,18,0.62); backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255,255,255,0.12);
-    padding: 6px 11px; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 8px 13px; border-radius: 9px;
     transition: background 0.14s, border-color 0.14s, color 0.14s;
   }
   .hero-product:hover {
     background: rgba(232,160,76,0.16); border-color: rgba(232,160,76,0.4);
     color: rgba(232,160,76,0.98);
+  }
+  .hero-product:focus-visible {
+    outline: 2px solid rgba(232,160,76,0.9); outline-offset: 2px;
+  }
+  .hero-product-more {
+    background: transparent; border-color: transparent;
+    color: rgba(232,160,76,0.92); padding-left: 4px; padding-right: 4px;
+  }
+  .hero-product-more:hover {
+    background: transparent; border-color: transparent;
+    color: rgba(232,160,76,1);
   }
   .hero-latest {
     display: flex; flex-direction: column; gap: 5px;
@@ -1750,6 +1761,8 @@
   #mobile-hero {
     display: none;
     position: absolute; left: 16px; right: 16px; top: 50px;
+    max-height: calc(100dvh - 170px);
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
     background: rgba(15,17,23,0.88);
     backdrop-filter: blur(24px) saturate(1.4);
     -webkit-backdrop-filter: blur(24px) saturate(1.4);
@@ -1763,12 +1776,23 @@
   .mh-av { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(232,160,76,0.4); flex-shrink: 0; }
   .mh-av-placeholder { width: 52px; height: 52px; border-radius: 50%; background: rgba(232,160,76,0.12); display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
   .mh-name { font-size: 18px; font-weight: 700; color: #eaeaf2; letter-spacing: -0.3px; }
-  .mh-role { font-size: 11.5px; color: rgba(150,150,165,0.85); margin-top: 3px; line-height: 1.5; }
+  .mh-role { font-size: 12px; color: rgba(178,178,192,0.92); margin-top: 3px; line-height: 1.5; }
   .mh-tagline { font-size: 15px; font-weight: 600; color: rgba(232,160,76,0.95); margin-bottom: 8px; line-height: 1.5; }
-  .mh-desc { font-size: 12.5px; color: rgba(200,200,212,0.8); line-height: 1.55; margin-bottom: 14px; }
+  .mh-desc { font-size: 12.5px; color: rgba(210,210,222,0.88); line-height: 1.6; margin-bottom: 12px; }
+  .mh-products { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+  .mh-product {
+    display: inline-flex; align-items: center; min-height: 44px;
+    font-size: 12px; font-weight: 600;
+    color: rgba(255,255,255,0.9); text-decoration: none;
+    background: rgba(8,8,18,0.55); border: 1px solid rgba(255,255,255,0.13);
+    padding: 7px 12px; border-radius: 8px;
+    transition: background .14s, border-color .14s, color .14s;
+  }
+  .mh-product:hover, .mh-product:active { background: rgba(232,160,76,0.16); border-color: rgba(232,160,76,0.4); color: rgba(232,160,76,0.98); }
+  .mh-product:focus-visible { outline: 2px solid rgba(232,160,76,0.9); outline-offset: 2px; }
   .mh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
   .mh-btn {
-    display: flex; align-items: center; gap: 6px;
+    display: flex; align-items: center; gap: 6px; min-height: 44px;
     padding: 9px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
     background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1);
     color: rgba(220,220,228,0.9); cursor: pointer; text-decoration: none;
@@ -2243,11 +2267,19 @@
       <div class="mh-av-placeholder" style="display:none">👤</div>
       <div>
         <div class="mh-name">濱田 優貴</div>
-        <div class="mh-role">Enabler CEO · ex-Mercari CPO · Rust · Swift · 柔術青帯</div>
+        <div class="mh-role">Enabler CEO · 元メルカリCPO · Rust / Swift</div>
       </div>
     </div>
     <div class="mh-tagline">建てて、残して、いいやつらと。</div>
-    <div class="mh-desc">AIの土台（teai / 先手 Sente）から、声・服・家・学び・場所まで。</div>
+    <div class="mh-desc">AIの土台（teai / 先手）から、声・服・家・学び・場所まで。自分で使い続けたいものだけをつくっています。</div>
+    <div class="mh-products">
+      <a class="mh-product" href="https://teai.io" target="_blank" rel="noopener">teai</a>
+      <a class="mh-product" href="https://teai.io/sente" target="_blank" rel="noopener">先手 Sente</a>
+      <a class="mh-product" href="https://wearmu.com" target="_blank" rel="noopener">MU</a>
+      <a class="mh-product" href="https://bim.house" target="_blank" rel="noopener">bim.house</a>
+      <a class="mh-product" href="https://jiuflow.art" target="_blank" rel="noopener">JiuFlow</a>
+      <a class="mh-product" href="https://solun.art" target="_blank" rel="noopener">SOLUNA</a>
+    </div>
     <div class="mh-btns">
       <a class="mh-btn primary" onclick="openApp('about')">👤 About</a>
       <a class="mh-btn" onclick="openApp('blog')">📝 Blog</a>
@@ -2260,14 +2292,16 @@
   <!-- Desktop hero: the lead, not buried (Jobs) -->
   <div id="desktop-hero">
     <div class="hero-tagline">建てて、残して、<br>いいやつらと。</div>
-    <div class="hero-sub">Enabler CEO / ex-Mercari CPO · Rust · Swift · 柔術</div>
-    <div class="hero-desc">AIの土台（teai / 先手 Sente）から、声・服・家・学び・場所まで。自分で使い続けたいものだけをつくっています。</div>
+    <div class="hero-sub">Enabler CEO · 元メルカリCPO · Rust / Swift</div>
+    <div class="hero-desc">AIの土台（teai / 先手）から、声・服・家・学び・場所まで。自分で使い続けたいものだけをつくっています。</div>
     <div class="hero-products">
       <a class="hero-product" href="https://teai.io" target="_blank" rel="noopener">teai</a>
-      <a class="hero-product" href="https://sente.teai.io" target="_blank" rel="noopener">先手 Sente</a>
+      <a class="hero-product" href="https://teai.io/sente" target="_blank" rel="noopener">先手 Sente</a>
+      <a class="hero-product" href="https://wearmu.com" target="_blank" rel="noopener">MU</a>
       <a class="hero-product" href="https://bim.house" target="_blank" rel="noopener">bim.house</a>
       <a class="hero-product" href="https://jiuflow.art" target="_blank" rel="noopener">JiuFlow</a>
       <a class="hero-product" href="https://solun.art" target="_blank" rel="noopener">SOLUNA</a>
+      <a class="hero-product hero-product-more" href="/now">すべて見る →</a>
     </div>
     <div class="hero-latest" id="hero-latest" onclick="openApp('blog')">
       <div class="hero-latest-label">最新の記事</div>
