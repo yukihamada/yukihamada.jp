@@ -755,6 +755,15 @@
     border-bottom-left-radius: 4px;
   }
   .chat-msg-thinking { color: rgba(255,255,255,0.38); font-style: italic; background: transparent !important; }
+  .cv-box { display: flex; flex-direction: column; gap: 8px; }
+  .cv-step { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cv-input { flex: 1 1 160px; min-width: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px; color: #f0f0f8; padding: 8px 10px; font-size: 16px; font-family: var(--font); }
+  .cv-input:focus { outline: 2px solid rgba(52,211,153,0.6); outline-offset: 1px; }
+  .cv-btn { flex: 0 0 auto; background: #34d399; color: #04130d; border: 0; border-radius: 8px; padding: 8px 12px;
+    font-size: 14px; font-weight: 700; cursor: pointer; min-height: 40px; }
+  .cv-btn:disabled { opacity: .5; cursor: default; }
+  .cv-note { font-size: 12px; color: rgba(255,255,255,0.6); min-height: 1em; }
   .chat-input-row {
     display: flex; gap: 8px; padding: 10px 12px;
     border-top: 1px solid rgba(255,255,255,0.07); flex-shrink: 0;
@@ -7080,6 +7089,71 @@ window.addEventListener('load', () => {
   function chatToken()    { try { return localStorage.getItem(CHAT_TOKEN_KEY)||null; } catch(e) { return null; } }
   function setChatToken(t){ try { localStorage.setItem(CHAT_TOKEN_KEY, t); } catch(e) {} }
 
+  // ── メール認証(匿名は1日5回まで、6回目からメール確認) ──
+  var CHAT_VERIFY_KEY = 'yw_chat_verify_token';
+  function chatVerifyToken() { try { return localStorage.getItem(CHAT_VERIFY_KEY)||null; } catch(e) { return null; } }
+  // el の中にメール→コードの入力欄を描く。確認できたら onDone() を呼ぶ。
+  function renderVerifyForm(el, message, onDone) {
+    el.classList.remove('chat-msg-thinking');
+    el.style.whiteSpace = 'normal';
+    el.innerHTML =
+      '<div class="cv-box">' +
+      '<div class="cv-msg"></div>' +
+      '<div class="cv-step cv-step-email">' +
+        '<input class="cv-input cv-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="メールアドレス">' +
+        '<button type="button" class="cv-btn cv-send">コードを送る</button>' +
+      '</div>' +
+      '<div class="cv-step cv-step-code" hidden>' +
+        '<input class="cv-input cv-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6桁のコード" aria-label="確認コード">' +
+        '<button type="button" class="cv-btn cv-check">確認</button>' +
+      '</div>' +
+      '<div class="cv-note" role="status" aria-live="polite"></div>' +
+      '</div>';
+    el.querySelector('.cv-msg').textContent = message ||
+      '匿名でのAIチャットは1日5回までです。続けるにはメールアドレスの確認をお願いします。確認コードをお送りします。';
+    var emailIn = el.querySelector('.cv-email'), codeIn = el.querySelector('.cv-code');
+    var sendB = el.querySelector('.cv-send'), checkB = el.querySelector('.cv-check');
+    var note = el.querySelector('.cv-note');
+    var email = '';
+    async function post(url, body) {
+      var r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+      var d = {}; try { d = await r.json(); } catch(_) {}
+      return {ok: r.ok && d.ok, d: d};
+    }
+    async function sendCode() {
+      email = emailIn.value.trim();
+      if (!/^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/.test(email)) { note.textContent = 'メールアドレスを確認してください。'; emailIn.focus(); return; }
+      sendB.disabled = true; note.textContent = '送信中…';
+      try {
+        var res = await post('/api/chat/verify/send', {email: email});
+        if (!res.ok) { note.textContent = res.d.error || '送信できませんでした。'; sendB.disabled = false; return; }
+        el.querySelector('.cv-step-code').hidden = false;
+        note.textContent = email + ' にコードを送りました（10分有効）。届かない時は迷惑メールもご確認ください。';
+        sendB.textContent = '再送'; sendB.disabled = false;
+        codeIn.focus();
+      } catch(_) { note.textContent = 'ネットワークエラーです。もう一度お試しください。'; sendB.disabled = false; }
+    }
+    async function checkCode() {
+      var code = codeIn.value.replace(/\D/g,'');
+      if (code.length !== 6) { note.textContent = '6桁の数字を入力してください。'; codeIn.focus(); return; }
+      checkB.disabled = true; note.textContent = '確認中…';
+      try {
+        var res = await post('/api/chat/verify/check', {email: email, code: code});
+        if (!res.ok || !res.d.token) { note.textContent = res.d.error || '確認できませんでした。'; checkB.disabled = false; return; }
+        try { localStorage.setItem(CHAT_VERIFY_KEY, res.d.token); } catch(_) {}
+        el.textContent = '✅ 確認できました。続けてどうぞ。';
+        el.style.whiteSpace = '';
+        if (onDone) onDone();
+      } catch(_) { note.textContent = 'ネットワークエラーです。もう一度お試しください。'; checkB.disabled = false; }
+    }
+    sendB.addEventListener('click', sendCode);
+    checkB.addEventListener('click', checkCode);
+    emailIn.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); sendCode(); } });
+    codeIn.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); checkCode(); } });
+    setTimeout(function(){ emailIn.focus(); }, 50);
+  }
+  window.ywChatVerifyToken = chatVerifyToken;
+
   // Session ID: unique per page load (not persisted), used for admin reply routing
   function genSessionId() {
     var b = new Uint8Array(12);
@@ -7215,8 +7289,29 @@ window.addEventListener('load', () => {
             user_id: chatUserId(),
             user_token: chatToken(),
             session_id: sessionId,
+            verify_token: chatVerifyToken(),
           })
         });
+        if (res.status === 401 || res.status === 429) {
+          let d = {}; try { d = await res.json(); } catch(_) {}
+          if (d.need_verify) {
+            // 送ろうとした文は確認後に自動で送り直す
+            history.pop();
+            const userEl = botEl.previousElementSibling;
+            renderVerifyForm(botEl, d.error, () => {
+              if (userEl && userEl.classList.contains('chat-msg-user')) userEl.remove();
+              setTimeout(() => { botEl.remove(); input.value = text; send(); }, 600);
+            });
+            msgs.scrollTop = msgs.scrollHeight;
+            busy = false; sendBtn.disabled = false;
+            return;
+          }
+          botEl.textContent = d.error || 'しばらくしてからお試しください。';
+          botEl.classList.remove('chat-msg-thinking');
+          history.pop();
+          busy = false; sendBtn.disabled = false;
+          return;
+        }
         if (!res.ok || !res.body) throw new Error('net');
         const reader = res.body.getReader();
         const dec = new TextDecoder();
@@ -8270,8 +8365,20 @@ function initGame(winEl) {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: kvaHistory, user_id: KVA_USER_ID })
+        body: JSON.stringify({ messages: kvaHistory, user_id: KVA_USER_ID,
+          verify_token: (window.ywChatVerifyToken && window.ywChatVerifyToken()) || null })
       });
+      if (res.status === 401 || res.status === 429) {
+        let d = {}; try { d = await res.json(); } catch(_) {}
+        kvaHistory.pop();
+        botEl.classList.remove('kva-msg-thinking');
+        botEl.textContent = d.need_verify
+          ? '今日の無料5回を使い切りました。続けるにはチャット画面でメールアドレスを確認してください。'
+          : (d.error || 'しばらくしてからお試しください。');
+        kvaBusy = false;
+        if (callActive) window.kvaToggleCall(); else kvaSetUI('idle');
+        return;
+      }
       if (!res.ok || !res.body) throw new Error('net');
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = '';

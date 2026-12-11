@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 mod blog;
+mod chat_verify;
 mod community;
 mod home_assets;
 
@@ -219,6 +220,12 @@ struct AppState {
     // rtc_names forgets each peer on disconnect, so participants accumulate here and the
     // whole entry is consumed when the room empties (→ push_voice_summary).
     rtc_sessions: Mutex<HashMap<String, (i64, std::collections::BTreeSet<String>)>>,
+    // AI チャットの日次カウント: "ip:<ip>" / "email:<email>" → (JST日番号, 回数)
+    chat_daily: Mutex<HashMap<String, (u64, u32)>>,
+    // チャット用メール認証の OTP(email → コード/期限/試行回数)
+    chat_otp: Mutex<HashMap<String, chat_verify::OtpEntry>>,
+    // チャット認証トークンの HMAC 秘密鍵(env CHAT_VERIFY_SECRET)
+    chat_verify_secret: Option<String>,
 }
 
 const SESSIONS_FILE: &str = "/data/sessions.json";
@@ -676,7 +683,8 @@ fn render_cli_home(posts: &[blog::BlogPost]) -> String {
     s.push_str(&format!("  {cyan}{bold}▎AI CHAT (try it!){reset}\n"));
     s.push_str(&format!("    {green}$ curl -sN https://yukihamada.jp/api/chat \\{reset}\n"));
     s.push_str(&format!("    {green}    -H 'Content-Type: application/json' \\{reset}\n"));
-    s.push_str(&format!("    {green}    -d '{{\"messages\":[{{\"role\":\"user\",\"content\":\"your question\"}}]}}'{reset}\n\n"));
+    s.push_str(&format!("    {green}    -d '{{\"messages\":[{{\"role\":\"user\",\"content\":\"your question\"}}]}}'{reset}\n"));
+    s.push_str(&format!("    {dim}  匿名は1日5回まで。以降はメール確認: POST /api/chat/verify/send → /verify/check → X-Chat-Token{reset}\n\n"));
 
     s.push_str(&format!("  {cyan}{bold}▎MCP & A2A (for agents){reset}\n"));
     s.push_str(&format!("    MCP  {muted}→{reset} https://yukihamada.jp/mcp\n"));
@@ -4042,6 +4050,100 @@ async fn user_verify_otp(
     (cors_headers(), Json(serde_json::json!({"ok": true, "token": token, "email": email, "is_admin": is_admin}))).into_response()
 }
 
+// ── AI チャット用メール認証(6回目以降) ──
+
+#[derive(serde::Deserialize)]
+struct ChatVerifySendReq { #[serde(default)] email: String }
+
+#[derive(serde::Deserialize)]
+struct ChatVerifyCheckReq { #[serde(default)] email: String, #[serde(default)] code: String }
+
+fn chat_verify_err(status: StatusCode, msg: &str) -> Response {
+    (status, cors_headers(), Json(serde_json::json!({"ok": false, "error": msg}))).into_response()
+}
+
+async fn chat_verify_send(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<ChatVerifySendReq>,
+) -> Response {
+    let Some(email) = chat_verify::normalize_email(&body.email) else {
+        return chat_verify_err(StatusCode::BAD_REQUEST, "メールアドレスの形式が正しくありません。");
+    };
+    if state.chat_verify_secret.is_none() {
+        return chat_verify_err(StatusCode::SERVICE_UNAVAILABLE, "ただいまメール確認を準備中です。時間をおいてお試しください。");
+    }
+    let Some(key) = state.resend_key.clone() else {
+        return chat_verify_err(StatusCode::SERVICE_UNAVAILABLE, "ただいまメールを送れません。時間をおいてお試しください。");
+    };
+    let ip = chat_verify::real_client_ip(&headers);
+    if rate_limited(&state.otp_rate_limit, &format!("chatv-ip:{ip}"),
+            chat_verify::SEND_LIMIT_PER_WINDOW, chat_verify::SEND_WINDOW_SECS)
+        || rate_limited(&state.otp_rate_limit, &format!("chatv-email:{email}"),
+            chat_verify::SEND_LIMIT_PER_WINDOW, chat_verify::SEND_WINDOW_SECS) {
+        return chat_verify_err(StatusCode::TOO_MANY_REQUESTS, "送信回数が多すぎます。10分ほど待ってからお試しください。");
+    }
+    use rand::Rng;
+    let code = format!("{:06}", rand::thread_rng().gen_range(0u32..1_000_000));
+    let html = format!(r#"<div style="font-family:sans-serif;padding:32px;background:#080808;color:#e0e0e0;border-radius:16px;max-width:480px;margin:0 auto;"><h2 style="color:#e8a04c;margin-bottom:8px;">yukihamada.jp AIチャット</h2><p style="color:#aaa;margin-bottom:24px;">チャット画面に次の確認コードを入力してください。</p><div style="background:#111;border:1px solid #333;border-radius:12px;padding:24px;text-align:center;margin-bottom:24px;"><span style="font-size:2.5rem;font-weight:700;letter-spacing:.2em;color:#e8a04c;">{code}</span></div><p style="color:#666;font-size:.75rem;">このコードは10分間有効です。心当たりがない場合はこのメールを無視してください。</p></div>"#);
+    let res = reqwest::Client::new()
+        .post("https://api.resend.com/emails")
+        .header("Authorization", format!("Bearer {key}"))
+        .timeout(std::time::Duration::from_secs(10))
+        .json(&serde_json::json!({
+            "from": "yukihamada.jp <info@enablerdao.com>",
+            "to": [&email],
+            "subject": format!("【yukihamada.jp】確認コード: {code}"),
+            "html": html,
+        }))
+        .send().await;
+    match res {
+        Ok(r) if r.status().is_success() => {
+            chat_verify::otp_issue(&state.chat_otp, &email, &code, now_secs());
+            (cors_headers(), Json(serde_json::json!({"ok": true, "expires_in": chat_verify::OTP_TTL_SECS}))).into_response()
+        }
+        Ok(r) => {
+            eprintln!("chat_verify_send: resend status {}", r.status());
+            chat_verify_err(StatusCode::BAD_GATEWAY, "メールを送れませんでした。アドレスを確認して、もう一度お試しください。")
+        }
+        Err(e) => {
+            eprintln!("chat_verify_send: resend error {e}");
+            chat_verify_err(StatusCode::BAD_GATEWAY, "メールを送れませんでした。時間をおいてお試しください。")
+        }
+    }
+}
+
+async fn chat_verify_check(
+    State(state): State<Arc<AppState>>,
+    axum::Json(body): axum::Json<ChatVerifyCheckReq>,
+) -> Response {
+    let Some(email) = chat_verify::normalize_email(&body.email) else {
+        return chat_verify_err(StatusCode::BAD_REQUEST, "メールアドレスの形式が正しくありません。");
+    };
+    let code = body.code.trim();
+    if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return chat_verify_err(StatusCode::BAD_REQUEST, "6桁の数字を入力してください。");
+    }
+    let Some(secret) = state.chat_verify_secret.clone() else {
+        return chat_verify_err(StatusCode::SERVICE_UNAVAILABLE, "ただいまメール確認を準備中です。");
+    };
+    let now = now_secs();
+    use chat_verify::OtpCheck;
+    match chat_verify::otp_check(&state.chat_otp, &email, code, now) {
+        OtpCheck::Ok => {
+            let exp = now + chat_verify::TOKEN_TTL_SECS;
+            let token = chat_verify::make_token(&secret, &email, exp);
+            (cors_headers(), Json(serde_json::json!({"ok": true, "token": token, "email": email, "expires_at": exp}))).into_response()
+        }
+        OtpCheck::Wrong { remaining } => chat_verify_err(StatusCode::UNAUTHORIZED,
+            &format!("コードが違います。あと{remaining}回試せます。")),
+        OtpCheck::TooManyAttempts => chat_verify_err(StatusCode::TOO_MANY_REQUESTS,
+            "間違いが多すぎました。新しいコードを送り直してください。"),
+        OtpCheck::Expired | OtpCheck::NotFound => chat_verify_err(StatusCode::UNAUTHORIZED,
+            "コードの期限が切れています。新しいコードを送り直してください。"),
+    }
+}
+
 async fn user_me(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
@@ -6104,6 +6206,9 @@ struct ChatReq {
     user_token: Option<String>,
     #[serde(default)]
     session_id: Option<String>,
+    // メール認証済みトークン(ヘッダー X-Chat-Token でも可)
+    #[serde(default)]
+    verify_token: Option<String>,
 }
 
 const USER_MEMORY_FILE: &str = "/data/user_memory.json";
@@ -6793,6 +6898,35 @@ async fn chat_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(req): Json<ChatReq>,
+) -> Response {
+    // ── 1日5回まで匿名、6回目からメール認証 ──
+    // 空メッセージ等の不正リクエストは数えない(下の検証でエラーになる)。
+    if req.messages.iter().any(|m| m.role == "user" && !m.content.trim().is_empty()) {
+        let real_ip = chat_verify::real_client_ip(&headers);
+        let token = headers.get("x-chat-token").and_then(|v| v.to_str().ok()).map(str::to_string)
+            .or_else(|| req.verify_token.clone());
+        let now = now_secs();
+        match chat_verify::gate(&state.chat_daily, state.chat_verify_secret.as_deref(), &real_ip, token.as_deref(), now) {
+            chat_verify::Gate::Anon(_) | chat_verify::Gate::Verified(..) => {}
+            chat_verify::Gate::NeedVerify { used, invalid_token } => {
+                return (StatusCode::UNAUTHORIZED, cors_headers(),
+                    Json(chat_verify::need_verify_body(used, invalid_token, now))).into_response();
+            }
+            chat_verify::Gate::VerifiedLimit(_) => {
+                return (StatusCode::TOO_MANY_REQUESTS, cors_headers(), Json(serde_json::json!({
+                    "error": "本日のAIチャットの上限（50回）に達しました。明日またお試しください。",
+                    "resets_at": chat_verify::next_jst_midnight(now),
+                }))).into_response();
+            }
+        }
+    }
+    chat_handler_stream(state, headers, req).into_response()
+}
+
+fn chat_handler_stream(
+    state: Arc<AppState>,
+    headers: HeaderMap,
+    req: ChatReq,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
     // Validate eagerly before spawning the stream
     let ip = extract_ip(&headers);
@@ -8268,6 +8402,9 @@ async fn main() {
         rtc_rooms: Mutex::new(HashMap::new()),
         rtc_names: Mutex::new(HashMap::new()),
         rtc_sessions: Mutex::new(HashMap::new()),
+        chat_daily: Mutex::new(HashMap::new()),
+        chat_otp: Mutex::new(HashMap::new()),
+        chat_verify_secret: std::env::var("CHAT_VERIFY_SECRET").ok().filter(|s| s.len() >= 16),
     });
     std::fs::create_dir_all(VIDEO_DIR).ok();
 
@@ -8507,6 +8644,8 @@ async fn main() {
         .route("/api/tts", post(tts_handler))
         .route("/api/tts", axum::routing::options(options_cors))
         .route("/api/chat", axum::routing::options(options_cors))
+        .route("/api/chat/verify/send", post(chat_verify_send).options(options_cors))
+        .route("/api/chat/verify/check", post(chat_verify_check).options(options_cors))
         .route("/api/m5/register", post(m5_register_handler))
         .route("/api/m5/status", get(m5_status_handler))
         .route("/api/chat/memory", get(user_memory_get).delete(user_memory_delete))
