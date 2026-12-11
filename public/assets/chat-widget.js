@@ -23,6 +23,10 @@
     '#yw-input:focus{border-color:#e8a04c;}',
     '#yw-send{background:#e8a04c;color:#080808;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:.82rem;font-weight:700;transition:opacity .2s;font-family:inherit;}',
     '#yw-send:disabled{opacity:.35;cursor:default;}',
+    '.yw-cv{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;}',
+    '.yw-cv input{flex:1 1 140px;min-width:0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:8px;color:#f0f0f0;padding:7px 9px;font-size:16px;font-family:inherit;}',
+    '.yw-cv button{background:#e8a04c;color:#080808;border:none;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;font-family:inherit;}',
+    '.yw-cv-note{font-size:.72rem;color:#999;margin-top:6px;}',
     '@media(max-width:480px){#yw-modal{width:calc(100vw - 32px);right:16px;bottom:80px;}#yw-btn{right:16px;bottom:16px;}}',
   ].join('');
   document.head.appendChild(style);
@@ -69,6 +73,43 @@
   function getUserToken() { try { return localStorage.getItem(USER_TOKEN_KEY) || null; } catch(e) { return null; } }
   function setUserToken(t) { try { localStorage.setItem(USER_TOKEN_KEY, t); } catch(e) {} }
   var userId = getUserId();
+  var VERIFY_KEY = 'yw_chat_verify_token';
+  function getVerifyToken() { try { return localStorage.getItem(VERIFY_KEY) || null; } catch(e) { return null; } }
+
+  // 匿名は1日5回まで。6回目からメール確認フォームを出し、確認後に onDone()。
+  function showVerify(el, message, onDone) {
+    el.style.whiteSpace = 'normal';
+    el.innerHTML = '<div class="yw-cv-msg"></div>' +
+      '<div class="yw-cv"><input class="yw-cv-email" type="email" autocomplete="email" placeholder="you@example.com" aria-label="メールアドレス"><button class="yw-cv-send">コードを送る</button></div>' +
+      '<div class="yw-cv" hidden><input class="yw-cv-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6桁のコード" aria-label="確認コード"><button class="yw-cv-check">確認</button></div>' +
+      '<div class="yw-cv-note" role="status"></div>';
+    el.querySelector('.yw-cv-msg').textContent = message;
+    var note = el.querySelector('.yw-cv-note'), email = '';
+    function post(url, body) {
+      return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+        .then(function(r){ return r.json().catch(function(){return {};}).then(function(d){ return {ok: r.ok && d.ok, d: d}; }); });
+    }
+    el.querySelector('.yw-cv-send').addEventListener('click', function() {
+      email = el.querySelector('.yw-cv-email').value.trim();
+      note.textContent = '送信中…';
+      post('/api/chat/verify/send', {email: email}).then(function(res) {
+        if (!res.ok) { note.textContent = res.d.error || '送信できませんでした。'; return; }
+        el.querySelectorAll('.yw-cv')[1].hidden = false;
+        note.textContent = email + ' にコードを送りました（10分有効）。';
+        el.querySelector('.yw-cv-code').focus();
+      }).catch(function(){ note.textContent = 'ネットワークエラーです。'; });
+    });
+    el.querySelector('.yw-cv-check').addEventListener('click', function() {
+      var code = el.querySelector('.yw-cv-code').value.replace(/\D/g, '');
+      note.textContent = '確認中…';
+      post('/api/chat/verify/check', {email: email, code: code}).then(function(res) {
+        if (!res.ok || !res.d.token) { note.textContent = res.d.error || '確認できませんでした。'; return; }
+        try { localStorage.setItem(VERIFY_KEY, res.d.token); } catch(e) {}
+        el.textContent = '✅ 確認できました。続けてどうぞ。';
+        onDone();
+      }).catch(function(){ note.textContent = 'ネットワークエラーです。'; });
+    });
+  }
 
   var msgs = [];
   var open = false;
@@ -126,8 +167,24 @@
       var res = await fetch('/api/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({messages: msgs, user_id: userId, user_token: getUserToken()}),
+        body: JSON.stringify({messages: msgs, user_id: userId, user_token: getUserToken(), verify_token: getVerifyToken()}),
       });
+      if (res.status === 401 || res.status === 429) {
+        var dj = {}; try { dj = await res.json(); } catch(_) {}
+        msgs.pop();
+        if (dj.need_verify) {
+          var userEl = botEl.previousElementSibling;
+          showVerify(botEl, dj.error, function() {
+            if (userEl) userEl.remove();
+            setTimeout(function() { botEl.remove(); input.value = text; busy = false; send(); }, 600);
+          });
+        } else {
+          botEl.textContent = dj.error || 'しばらくしてからお試しください。';
+        }
+        busy = false;
+        document.getElementById('yw-send').disabled = false;
+        return;
+      }
       if (!res.ok || !res.body) throw new Error('network error');
 
       var reader = res.body.getReader();
