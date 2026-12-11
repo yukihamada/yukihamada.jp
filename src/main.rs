@@ -2453,6 +2453,7 @@ async fn sitemap(State(state): State<Arc<AppState>>) -> Response {
     xml.push_str(&format!("  <url><loc>{base}/projects</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>\n"));
     xml.push_str(&format!("  <url><loc>{base}/contact</loc><changefreq>yearly</changefreq><priority>0.7</priority></url>\n"));
     xml.push_str(&format!("  <url><loc>{base}/now</loc><lastmod>{today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>\n"));
+    xml.push_str(&format!("  <url><loc>{base}/invest/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>\n"));
     xml.push_str(&format!("  <url><loc>{base}/mcp</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>\n"));
     // Anime pages
     xml.push_str(&format!("  <url><loc>{base}/anime/</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>\n"));
