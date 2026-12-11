@@ -9,7 +9,11 @@
 <meta property="og:description" content="創業から上場までを内側で見てきた経験で、初期の起業家に伴走します。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://yukihamada.jp/invest/">
-<meta property="og:image" content="https://yukihamada.jp/og-image.png">
+<meta property="og:image" content="https://yukihamada.jp/invest/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@yukihamada">
 <link rel="canonical" href="https://yukihamada.jp/invest/">
 <meta name="claude:search" content="個人の投資事業を紹介する、新聞の論説面のような白地と赤の一枚ものサイト。投資の考え方、関わってきた会社の年表、起業家向けの相談フォーム、出資の案内をしていない旨と法令上の注意を載せている。ベンチャー投資、エンジェル投資、ファンドの紹介ページにあたる。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -216,7 +220,7 @@ footer a{color:#eef2f4}
       <li>過去に関わった会社の上場は、各社の経営陣と従業員の成果です。将来の投資成果を示すものではありません。</li>
       <li>未上場企業への投資は、元本を失う可能性が高く、換金できない期間が長いものです。</li>
       <li>フォームの内容はこの画面の中でまとめるだけで、ブラウザやサーバーには保存しません。お送りいただいたメールは、投資の検討とご連絡にだけ使い、検討を終えて不要になった時点で削除します。内容の確認や削除のご依頼は mail@yukihamada.jp へお送りください。</li>
-      <li>文字の表示に Google Fonts を使っているため、閲覧時にGoogleのサーバーへ接続します。</li>
+      <li>文字の表示に Google Fonts を使っているため、閲覧時にGoogleのサーバーへ接続します。また、ページの閲覧数とボタンの利用数を、個人を特定しない形で数えています（入力内容は送りません）。</li>
     </ul>
   </div>
 </section>
@@ -231,8 +235,10 @@ footer a{color:#eef2f4}
   </div>
 </footer>
 
+<script src="https://enabler-analytics.fly.dev/t.js" defer></script>
 <script>
 {
+  const ev=l=>{try{navigator.sendBeacon&&navigator.sendBeacon('https://enabler-analytics.fly.dev/api/event',new Blob([JSON.stringify({s:location.hostname,p:location.pathname,k:'click',v:1,l})],{type:'application/json'}))}catch(e){}};
   const f=document.getElementById('pitch'),out=document.getElementById('f-out'),err=document.getElementById('f-err'),cp=document.getElementById('f-copy');
   const v=id=>document.getElementById(id).value.trim();
   f.addEventListener('submit',e=>{
@@ -244,9 +250,10 @@ footer a{color:#eef2f4}
     if(miss.length){err.textContent='未入力または確認が必要な項目：'+miss.join('、');out.classList.remove('on');cp.hidden=true;document.getElementById('f-send').hidden=true;return}
     err.textContent='';
     out.textContent=['【投資のご相談】','お名前：'+v('f-name'),'会社：'+v('f-co'),'段階：'+v('f-stage'),'内容：'+v('f-what'),'URL：'+(url||'なし')].join('\n');
-    out.classList.add('on');cp.hidden=false;document.getElementById('f-send').hidden=false;document.getElementById('f-mail').focus();document.getElementById('f-mail').href='mailto:mail@yukihamada.jp?subject='+encodeURIComponent('投資のご相談：'+v('f-co'))+'&body='+encodeURIComponent(out.textContent);
+    out.classList.add('on');cp.hidden=false;document.getElementById('f-send').hidden=false;document.getElementById('f-mail').focus();ev('invest_pitch_compose');document.getElementById('f-mail').href='mailto:mail@yukihamada.jp?subject='+encodeURIComponent('投資のご相談：'+v('f-co'))+'&body='+encodeURIComponent(out.textContent);
   });
-  cp.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(out.textContent);cp.textContent='コピーしました'}catch(e){cp.textContent='コピーできませんでした。文章を選択してコピーしてください'}});
+  document.getElementById('f-mail').addEventListener('click',()=>ev('invest_mail_open'));
+  cp.addEventListener('click',async()=>{ev('invest_copy');try{await navigator.clipboard.writeText(out.textContent);cp.textContent='コピーしました'}catch(e){cp.textContent='コピーできませんでした。文章を選択してコピーしてください'}});
 }
 </script>
 </body>
