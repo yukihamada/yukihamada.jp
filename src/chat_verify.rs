@@ -46,6 +46,19 @@ pub fn real_client_ip(headers: &axum::http::HeaderMap) -> String {
     "unknown".to_string()
 }
 
+/// 日次カウントのキー。IPv6 は /64 単位(一時アドレスを回して上限を逃れるのを防ぐ)。
+pub fn quota_ip_key(ip: &str) -> String {
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => {
+            if let Some(v4) = v6.to_ipv4_mapped() { return v4.to_string(); }
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Ok(std::net::IpAddr::V4(v4)) => v4.to_string(),
+        Err(_) => ip.to_string(),
+    }
+}
+
 /// メールの最低限の検証 + 正規化(小文字化)。トークン区切りの `|` や空白は拒否。
 pub fn normalize_email(raw: &str) -> Option<String> {
     let e = raw.trim().to_lowercase();
@@ -151,7 +164,7 @@ pub fn gate(
             None => invalid_token = true,
         }
     }
-    match take_daily(store, &format!("ip:{ip}"), ANON_DAILY_LIMIT, now) {
+    match take_daily(store, &format!("ip:{}", quota_ip_key(ip)), ANON_DAILY_LIMIT, now) {
         Ok(n) => Gate::Anon(n),
         Err(used) => Gate::NeedVerify { used, invalid_token },
     }
@@ -334,5 +347,19 @@ mod tests {
         assert_eq!(real_client_ip(&h), "2.2.2.2");
         h.insert("fly-client-ip", "3.3.3.3".parse().unwrap());
         assert_eq!(real_client_ip(&h), "3.3.3.3");
+    }
+
+    #[test]
+    fn ipv6_counted_per_64() {
+        assert_eq!(quota_ip_key("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+        assert_eq!(quota_ip_key("::ffff:1.2.3.4"), "1.2.3.4");
+        let store = Mutex::new(HashMap::new());
+        for i in 0..5 {
+            assert!(matches!(gate(&store, Some(S), &format!("2001:db8:1:2::{i}"), None, NOW), Gate::Anon(_)));
+        }
+        // 同じ /64 の別アドレスでも 6 回目は認証が必要
+        assert!(matches!(gate(&store, Some(S), "2001:db8:1:2:ffff::9", None, NOW), Gate::NeedVerify { .. }));
+        // 別の /64 は別カウント
+        assert_eq!(gate(&store, Some(S), "2001:db8:1:3::1", None, NOW), Gate::Anon(1));
     }
 }
