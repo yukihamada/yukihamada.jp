@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>濱田優貴 投資事務所</title>
+<meta name="description" content="連続起業家・濱田優貴が自己資金で行う、創業前〜シード期のスタートアップ投資。考え方と、起業家の方の相談窓口。">
+<meta property="og:title" content="濱田優貴 投資事務所">
+<meta property="og:description" content="創業から上場までを内側で見てきた経験で、初期の起業家に伴走します。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://yukihamada.jp/invest/">
+<meta property="og:image" content="https://yukihamada.jp/og-image.png">
+<link rel="canonical" href="https://yukihamada.jp/invest/">
+<meta name="claude:search" content="個人の投資事業を紹介する、新聞の論説面のような白地と赤の一枚ものサイト。投資の考え方、関わってきた会社の年表、起業家向けの相談フォーム、出資の案内をしていない旨と法令上の注意を載せている。ベンチャー投資、エンジェル投資、ファンドの紹介ページにあたる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE 落ち着いた論説。約束はせず、経験と姿勢だけを書く
+   IDEA 経済紙の論説面と、投資家が毎年書く「パートナーへの手紙」
+   PICTURE 関わってきた会社の年表。上場した2社は赤い印で太く
+   COLOUR 白地、墨 #121212、朱 #d4150b を印だけに、灰青 #2e6f8e、薄灰青の面 #e6eef2
+   TYPE Noto Serif JP 700 の見出し + Noto Sans JP の本文
+   LAYOUT PC=見出しを全幅、その下に年表を全幅。スマホ=見出し→年表(縦)→本文 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#4a5560,#a9b6bf);--red:light-dark(#d4150b,#ff5a4e);--slate:light-dark(#2e6f8e,#7fb6d1);--panel:light-dark(#e6eef2,#182730);--rule:light-dark(#cfd8dd,#2c3d47)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 "Noto Sans JP","Hiragino Sans",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--slate)}
+h1,h2,h3{font-family:"Noto Serif JP","Hiragino Mincho ProN",serif;font-weight:700;letter-spacing:-.01em;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);line-height:1.3;text-wrap:balance;max-width:20em;word-break:auto-phrase}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.35;text-wrap:balance}
+h3{font-size:19px;line-height:1.45}
+p{margin:0 0 1em;max-width:40em}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+.draft{background:var(--panel);font-size:14px;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule)}
+.draft b{color:var(--red)}
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px max(5vw,16px);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--bg);z-index:5}
+.mark{display:flex;align-items:center;gap:10px;font-family:"Noto Serif JP",serif;font-weight:700;font-size:18px;text-decoration:none;color:var(--ink)}
+.mark i{display:block;width:14px;height:28px;background:var(--red)}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin-left:auto;font-size:15px}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{color:var(--red)}
+.lede{font-size:18px;color:var(--mute);max-width:36em;margin-top:18px}
+.tl{margin-top:clamp(28px,4vw,48px);border-top:3px solid var(--ink);padding-top:22px}
+.tl ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;position:relative}
+.tl ol::before{content:"";position:absolute;left:0;right:0;top:15px;height:2px;background:var(--rule)}
+.tl li{position:relative;padding:44px 18px 0 0}
+.tl li::before{content:"";position:absolute;left:0;top:7px;width:18px;height:18px;border-radius:50%;background:var(--bg);border:2px solid var(--slate)}
+.tl li.ipo::before{background:var(--red);border-color:var(--red);width:22px;height:22px;top:5px}
+.tl .yr{font-size:14px;color:var(--mute)}
+.tl .co{font-family:"Noto Serif JP",serif;font-weight:700;font-size:21px;line-height:1.35;margin:2px 0 6px}
+.tl li.ipo .co{color:var(--red)}
+.tl .role{font-size:15px;line-height:1.6}
+.tl .note{font-size:13px;color:var(--mute);margin-top:18px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:clamp(24px,5vw,72px);align-items:start}
+.sec{border-top:1px solid var(--rule)}
+.sec .kicker{color:var(--red);font-weight:700;font-size:15px;margin-bottom:10px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--rule)}
+.cols>div{padding:22px 22px 6px 0;border-right:1px solid var(--rule);margin-right:22px}
+.cols>div:last-child{border-right:0;margin-right:0}
+.cols p{font-size:15.5px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:12px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:700;font-size:14px;color:var(--mute)}
+td:first-child{font-weight:700;white-space:nowrap}
+.panel{background:var(--panel);padding:clamp(20px,3vw,32px)}
+.status{list-style:none;margin:0;padding:0}
+.status li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.status li:last-child{border-bottom:0}
+.status .s{width:1.6em;height:1.6em;border-radius:50%;border:2px solid var(--slate);display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--slate)}
+.status .done .s{background:var(--slate);color:var(--bg)}
+.status small{display:block;color:var(--mute);font-size:14px}
+form{display:grid;gap:16px;max-width:620px}
+label{font-weight:700;font-size:15px;display:block;margin-bottom:6px}
+label span{font-weight:400;color:var(--mute);font-size:14px}
+input,select,textarea{width:100%;font-size:16px;line-height:1.5;font-family:inherit;padding:11px 12px;border:1px solid var(--mute);background:var(--bg);color:var(--ink);border-radius:2px}
+textarea{min-height:120px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:15px}
+.chk input{width:22px;height:22px;flex:none;margin-top:3px}
+button{font-size:16px;font-weight:700;line-height:1;font-family:inherit;min-height:48px;padding:0 26px;background:var(--ink);color:var(--bg);border:0;border-radius:2px;cursor:pointer;justify-self:start}
+button:hover{background:var(--red)}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.out{display:none;background:var(--panel);padding:18px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.out.on{display:block}
+.err{color:var(--red);font-size:14px;min-height:1.2em}
+.legal p,.legal li{font-size:15px;max-width:52em}
+.legal ul{padding-left:1.2em;margin:0 0 1em}
+footer{background:#121212;color:#eef2f4}
+:root[data-theme=dark] footer{background:#0a1014}
+@media(prefers-color-scheme:dark){footer{background:#0a1014}}
+footer p{font-size:14px;max-width:60em}
+footer a{color:#eef2f4}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.cols>div{border-right:0;margin-right:0;border-bottom:1px solid var(--rule);padding-right:0}}
+@media(max-width:1100px){.tl ol{grid-template-columns:minmax(0,1fr)}.tl ol::before{left:9px;right:auto;top:0;bottom:0;width:2px;height:auto}.tl li{padding:0 0 22px 40px}.tl li::before{top:6px}.tl li.ipo::before{left:-2px;top:4px}}
+@media(max-width:760px){header.top{position:static}nav{margin-left:0}}
+.req{color:var(--red);font-weight:700}
+[aria-invalid=true]{border-color:var(--red);border-width:2px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:2px 0;white-space:normal}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute);font-weight:400}}
+@media(prefers-reduced-motion:no-preference){.tl li.ipo::before{animation:pulse 2.4s ease-out 1}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--red) 55%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="#top"><i></i>濱田優貴 投資事務所</a>
+  <nav aria-label="ページ内の移動">
+    <a href="#approach">考え方</a>
+    <a href="#history">関わってきた会社</a>
+    <a href="#founders">起業家の方へ</a>
+    <a href="#investors">投資家の方へ</a>
+    <a href="#legal">法令とリスク</a>
+  </nav>
+</header>
+
+<main id="top">
+<section class="band">
+  <div class="wrap">
+    <h1>立ち上げから上場までを、内側で見てきた。<br>次は、自分のお金と時間で伴走する。</h1>
+    <p class="lede">学生時代にサイブリッジを共同で創業し、メルカリでは取締役CPOとして上場を経験しました。NOT A HOTELの共同創業にも加わり、いまはイネブラを経営しながら、初期の起業家への投資を始めています。</p>
+
+    <div class="tl" id="history">
+      <ol aria-label="関わってきた会社の年表">
+        <li><div class="yr">2003〜2013年</div><div class="co">サイブリッジ</div><div class="role">学生時代に共同創業</div></li>
+        <li class="ipo"><div class="yr">2014〜2021年（2018年 東証上場）</div><div class="co">メルカリ</div><div class="role">取締役CPOとしてプロダクトを統括。上場時も取締役</div></li>
+        <li class="ipo"><div class="yr">2018〜2024年（2026年12月 東証グロース上場）</div><div class="co">NOT A HOTEL（現 NOTA）</div><div class="role">共同創業・取締役。上場は退任後</div></li>
+        <li><div class="yr">2024年〜</div><div class="co">イネブラ</div><div class="role">代表取締役</div></li>
+        <li><div class="yr">2024年〜</div><div class="co">令和トラベル（NEWT）</div><div class="role">社外取締役</div></li>
+      </ol>
+      <p class="note">赤い印は上場した会社。ほかに VUILD、ELSOUL LABO などの事業にも関わっています。各社での役割は本人の関与範囲を記載したもので、各社の公式見解ではありません。根拠：<a href="https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/S100CY9H.pdf">メルカリ 有価証券届出書（2018年5月、役員の状況）</a>、<a href="https://www.jpx.co.jp/news/1031/20261208_01.html">日本取引所 NOTA上場時のお知らせ</a>、<a href="https://yukihamada.jp/">本人の経歴</a>。</p>
+    </div>
+  </div>
+</section>
+
+<section class="band sec" id="approach">
+  <div class="wrap">
+    <div class="grid2">
+      <div>
+        <div class="kicker">投資の考え方</div>
+        <h2>小さく、早く、長く。<br>数より、深さを選びます。</h2>
+      </div>
+      <div>
+        <p>投資するのは、まだ形になる前の会社です。資料の完成度より、誰のどんな困りごとを解くのか、その人がなぜそれを解けるのかを見ます。</p>
+        <p>出資は自分の資金から始めます。一度に関わる会社の数を絞り、プロダクトの設計、最初の採用、上場までの準備など、自分が実際にやってきたことで手を動かします。</p>
+      </div>
+    </div>
+    <div class="cols" style="margin-top:32px">
+      <div><h3>関心のある領域</h3><p>声やAIで人と人をつなぐプロダクト、住まいと建築、旅、地域に根ざした事業。日本発で、最初から世界の人に使われる設計のもの。</p></div>
+      <div><h3>投資の段階と形</h3><p>創業前後からシードまで。金額は会社の段階に合わせ、自己資金の範囲で決めます。形はJ-KISS型の新株予約権か普通株で、ラウンドの条件に合わせます。持分は少数にとどめ、経営の主導権は求めません。</p></div>
+      <div><h3>手伝えること</h3><p>プロダクトの磨き込み、採用と組織づくり、上場準備の段取り、事業会社や投資家への紹介。できないことは、できる人を紹介します。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band sec" id="founders">
+  <div class="wrap grid2">
+    <div>
+      <div class="kicker">起業家の方へ</div>
+      <h2>資料は短くて構いません。</h2>
+      <p style="margin-top:14px">事業の説明は3行で十分です。すべてに目を通し、関われる場合はご連絡します。投資の可否や条件をこの場でお約束するものではありません。</p>
+      <p>いただいた内容は投資の検討にだけ使い、他の会社や投資家には本人の了解なく渡しません。初回の検討では秘密保持契約は結ばないため、公開できる範囲でお送りください。</p>
+      <p>私自身も事業を経営しています。ご相談の事業と重なる可能性がある場合は、面談の前にお伝えし、その案件の検討から外れます。</p>
+      <table class="stack" style="margin-top:18px">
+        <thead><tr><th>流れ</th><th>目安</th></tr></thead>
+        <tbody>
+          <tr><td>内容の確認</td><td>2週間以内に、話を聞くかどうかをご連絡</td></tr>
+          <tr><td>面談</td><td>1回目は30分。事業と人の話を中心に</td></tr>
+          <tr><td>投資の判断</td><td>判断は私一人で行います。面談から2〜4週間を目安に、条件を書面でご提示</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <form id="pitch" novalidate>
+      <div><label for="f-name">お名前 <b class="req">必須</b></label><input id="f-name" autocomplete="name" required></div>
+      <div><label for="f-co">会社名またはプロジェクト名 <b class="req">必須</b></label><input id="f-co" required></div>
+      <div><label for="f-stage">いまの段階</label>
+        <select id="f-stage"><option>創業前（アイデア・試作）</option><option>創業済み・売上なし</option><option>売上あり・シード調達前</option><option>シード調達済み</option></select></div>
+      <div><label for="f-what">何を、誰のために作っていますか <b class="req">必須</b> <span>3行ほどで</span></label><textarea id="f-what" required></textarea></div>
+      <div><label for="f-url">参考URL <span>任意</span></label><input id="f-url" type="url" inputmode="url"></div>
+      <label class="chk"><input type="checkbox" id="f-ok" required>送った内容が投資の検討だけに使われることに同意します <b class="req">必須</b></label>
+      <div class="err" id="f-err" role="alert"></div>
+      <button type="submit">内容を確認する</button>
+      <p id="f-send" hidden style="margin:0">下の内容を <a id="f-mail" href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a> へお送りください。リンクを押すとメールの下書きが開きます。</p>
+      <div class="out" id="f-out" aria-live="polite"></div>
+      <button type="button" class="ghost" id="f-copy" hidden>まとめた内容をコピー</button>
+    </form>
+  </div>
+</section>
+
+<section class="band sec" id="investors">
+  <div class="wrap grid2">
+    <div>
+      <div class="kicker">投資家の方へ</div>
+      <h2>出資のご案内は、していません。</h2>
+    </div>
+    <div>
+      <p>現在の投資は、すべて私個人の資金で行っています。ほかの方から資金をお預かりすること、ファンドへの出資や共同投資、投資のための会社（SPV）への参加をお誘いすることは、していません。</p>
+      <p>他の方の資金を扱う場合は、金融商品取引法にもとづく手続きを終えてから、法令の範囲で行います。それまでは、出資に関するお問い合わせにもお答えできません。起業家のご紹介や、事業での協業のご相談は歓迎します。考えていることは<a href="https://yukihamada.jp/blog">ブログ</a>に書いています。</p>
+    </div>
+  </div>
+</section>
+
+<section class="band sec legal" id="legal">
+  <div class="wrap">
+    <div class="kicker">法令とリスク</div>
+    <h2>このサイトについて</h2>
+    <ul style="margin-top:16px">
+      <li>本サイトは投資事業の考え方と経歴を紹介するものです。金融商品（ファンド持分を含む）の募集、私募の取扱い、その他の勧誘を目的としたものではありません。</li>
+      <li>運営者は濱田優貴（個人）です。「投資事務所」は屋号で、金融商品取引業の登録や適格機関投資家等特例業務の届出をした事業者ではありません。出資のお申込みは受け付けていません。</li>
+      <li>本人が関わる他の事業・サービス（共同所有の宿泊施設、トークン、アプリなど）は本サイトの投資とは無関係で、それらへの出資や購入をお誘いするものではありません。</li>
+      <li>過去に関わった会社の上場は、各社の経営陣と従業員の成果です。将来の投資成果を示すものではありません。</li>
+      <li>未上場企業への投資は、元本を失う可能性が高く、換金できない期間が長いものです。</li>
+      <li>フォームの内容はこの画面の中でまとめるだけで、ブラウザやサーバーには保存しません。お送りいただいたメールは、投資の検討とご連絡にだけ使い、検討を終えて不要になった時点で削除します。内容の確認や削除のご依頼は mail@yukihamada.jp へお送りください。</li>
+      <li>文字の表示に Google Fonts を使っているため、閲覧時にGoogleのサーバーへ接続します。</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p><b>濱田優貴 投資事務所</b>　運営：濱田優貴（個人）</p>
+    <p>起業家のご相談・事業でのご協業：<a href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a>（出資に関するお問い合わせにはお答えできません）</p>
+    <p><a href="https://yukihamada.jp/">yukihamada.jp</a></p>
+    <p>© 2026 濱田優貴</p>
+  </div>
+</footer>
+
+<script>
+{
+  const f=document.getElementById('pitch'),out=document.getElementById('f-out'),err=document.getElementById('f-err'),cp=document.getElementById('f-copy');
+  const v=id=>document.getElementById(id).value.trim();
+  f.addEventListener('submit',e=>{
+    e.preventDefault();
+    const miss=[];
+    const url=v('f-url');
+    const chk=[['f-name',!!v('f-name'),'お名前'],['f-co',!!v('f-co'),'会社名'],['f-what',!!v('f-what'),'事業の説明'],['f-ok',document.getElementById('f-ok').checked,'同意のチェック'],['f-url',!url||/^https?:\/\/\S+$/.test(url),'URLの形式（https:// から）']];
+    for(const [id,ok,name] of chk){document.getElementById(id).setAttribute('aria-invalid',ok?'false':'true');if(!ok)miss.push(name)}
+    if(miss.length){err.textContent='未入力または確認が必要な項目：'+miss.join('、');out.classList.remove('on');cp.hidden=true;document.getElementById('f-send').hidden=true;return}
+    err.textContent='';
+    out.textContent=['【投資のご相談】','お名前：'+v('f-name'),'会社：'+v('f-co'),'段階：'+v('f-stage'),'内容：'+v('f-what'),'URL：'+(url||'なし')].join('\n');
+    out.classList.add('on');cp.hidden=false;document.getElementById('f-send').hidden=false;document.getElementById('f-mail').focus();document.getElementById('f-mail').href='mailto:mail@yukihamada.jp?subject='+encodeURIComponent('投資のご相談：'+v('f-co'))+'&body='+encodeURIComponent(out.textContent);
+  });
+  cp.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(out.textContent);cp.textContent='コピーしました'}catch(e){cp.textContent='コピーできませんでした。文章を選択してコピーしてください'}});
+}
+</script>
+</body>
+</html>
