@@ -8279,6 +8279,8 @@ async fn main() {
         .route("/api/takibi/react", post(takibi_react))
         // 弟子屈ビジョン『白から、組む。』(静的・自己完結HTML)
         .nest_service("/teshikaga", ServeDir::new("public/teshikaga"))
+        // 投資事務所ページ(静的・自己完結HTML)
+        .nest_service("/invest", ServeDir::new("public/invest"))
         .nest_service("/blank", ServeDir::new("public/blank"))
                 .nest_service("/anime", ServeDir::new("public/anime"))
         .nest_service("/kamisibai", ServeDir::new("public/kamisibai"))
