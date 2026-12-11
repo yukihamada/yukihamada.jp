@@ -3085,6 +3085,110 @@ async fn notify_charin(api_key: &str, source: &str, amount: i64, currency: &str,
     }
 }
 
+// ── 投資の相談受付 (/invest) ──
+// 起業家からの相談を受け付けて mail@yukihamada.jp へ届ける。スパム対策:
+// ①見えない入力欄(hp)に値がある ②表示から3秒未満の送信 ③IPごと3件/時
+// ④本文のリンク過多・営業/広告の定型語 → 保存のみで通知しない。
+#[derive(serde::Deserialize)]
+struct InvestInquiryReq {
+    #[serde(default)] name: String,
+    #[serde(default)] email: String,
+    #[serde(default)] company: String,
+    #[serde(default)] stage: String,
+    #[serde(default)] what: String,
+    #[serde(default)] url: String,
+    #[serde(default)] consent: bool,
+    #[serde(default)] hp: String,
+    #[serde(default)] elapsed_ms: u64,
+}
+
+fn invest_spam_reason(b: &InvestInquiryReq) -> Option<&'static str> {
+    if !b.hp.trim().is_empty() { return Some("honeypot"); }
+    if b.elapsed_ms < 3000 { return Some("too_fast"); }
+    let all = format!("{} {} {} {}", b.name, b.company, b.what, b.url).to_lowercase();
+    if all.matches("http").count() > 2 { return Some("links"); }
+    const WORDS: [&str; 22] = [
+        "seo", "backlink", "casino", "viagra", "crypto airdrop", "bitcoin", "lottery", "loan offer",
+        "相談会", "セミナー", "ウェビナー", "無料診断", "節税", "融資", "資金繰り", "集客", "営業代行",
+        "テレアポ", "業務提携のご提案", "ご提案させて", "お見積り", "配信停止",
+    ];
+    if WORDS.iter().any(|w| all.contains(w)) { return Some("sales_words"); }
+    let ascii_letters = all.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    let cjk = all.chars().filter(|c| ('\u{3040}'..='\u{30ff}').contains(c) || ('\u{4e00}'..='\u{9fff}').contains(c)).count();
+    if cjk == 0 && ascii_letters > 0 && b.what.chars().count() < 15 { return Some("short_foreign"); }
+    None
+}
+
+async fn invest_inquiry(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    axum::Json(b): axum::Json<InvestInquiryReq>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    let bad = |msg: &str| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": msg}))).into_response();
+    let name: String = b.name.trim().chars().take(80).collect();
+    let email: String = b.email.trim().to_lowercase().chars().take(120).collect();
+    let company: String = b.company.trim().chars().take(120).collect();
+    let stage: String = b.stage.trim().chars().take(40).collect();
+    let what: String = b.what.trim().chars().take(2000).collect();
+    let url: String = b.url.trim().chars().take(300).collect();
+    if name.is_empty() || company.is_empty() || what.is_empty() || !b.consent {
+        return bad("必須の項目が入っていません。");
+    }
+    let at = email.find('@');
+    if at.map_or(true, |i| i == 0 || !email[i + 1..].contains('.')) || email.contains(char::is_whitespace) {
+        return bad("返信先のメールアドレスを確認してください。");
+    }
+    if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
+        return bad("URLは https:// から入力してください。");
+    }
+    if rate_limited(&state.otp_rate_limit, &format!("invest:{ip}"), 3, 3600) {
+        return (StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({"ok": false, "error": "送信が続いています。1時間ほどあけてお試しください。"}))).into_response();
+    }
+    let spam = invest_spam_reason(&b);
+    let record = serde_json::json!({
+        "ts": chrono::Utc::now().to_rfc3339(), "ip": ip, "spam": spam,
+        "name": name, "email": email, "company": company, "stage": stage, "what": what, "url": url,
+    });
+    let dir = std::env::var("MEET_DATA_DIR").unwrap_or_else(|_| "/data".to_string());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::OpenOptions::new().create(true).append(true)
+        .open(format!("{dir}/invest_inquiries.jsonl"))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{record}\n").as_bytes()));
+    if spam.is_some() {
+        // スパムは保存のみ。送信者には成功と同じ応答を返し、判定を悟らせない。
+        return Json(serde_json::json!({"ok": true})).into_response();
+    }
+    let Some(key) = state.resend_key.clone() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"ok": false, "error": "ただいま送信できません。mail@yukihamada.jp へ直接お送りください。"}))).into_response();
+    };
+    let subject = format!("投資のご相談：{company}");
+    let text = format!(
+        "【投資のご相談】\nお名前：{name}\n返信先：{email}\n会社：{company}\n段階：{stage}\n内容：{what}\nURL：{}\n\n—— yukihamada.jp/invest のフォームから送信（{}）",
+        if url.is_empty() { "なし" } else { url.as_str() },
+        chrono::Utc::now().format("%Y-%m-%d %H:%M UTC")
+    );
+    let res = reqwest::Client::new()
+        .post("https://api.resend.com/emails")
+        .header("Authorization", format!("Bearer {key}"))
+        .timeout(std::time::Duration::from_secs(15))
+        .json(&serde_json::json!({
+            "from": "yukihamada.jp/invest <info@enablerdao.com>",
+            "to": ["mail@yukihamada.jp"],
+            "reply_to": email,
+            "subject": subject,
+            "text": text,
+        }))
+        .send().await;
+    match res {
+        Ok(r) if r.status().is_success() => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(r) => { println!("invest inquiry mail failed: {}", r.status());
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"ok": false, "error": "送信に失敗しました。mail@yukihamada.jp へ直接お送りください。"}))).into_response() }
+        Err(e) => { println!("invest inquiry mail error: {e}");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"ok": false, "error": "送信に失敗しました。mail@yukihamada.jp へ直接お送りください。"}))).into_response() }
+    }
+}
+
 async fn send_notification_email(resend_key: &str, subject: &str, body: &str) -> Result<(), String> {
     let client = reqwest::Client::new();
     let res = client.post("https://api.resend.com/emails")
@@ -8281,6 +8385,7 @@ async fn main() {
         // 弟子屈ビジョン『白から、組む。』(静的・自己完結HTML)
         .nest_service("/teshikaga", ServeDir::new("public/teshikaga"))
         // 投資事務所ページ(静的・自己完結HTML)
+        .route("/api/invest/inquiry", post(invest_inquiry))
         .nest_service("/invest", ServeDir::new("public/invest"))
         .nest_service("/blank", ServeDir::new("public/blank"))
                 .nest_service("/anime", ServeDir::new("public/anime"))

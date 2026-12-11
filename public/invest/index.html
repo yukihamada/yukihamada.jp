@@ -92,6 +92,8 @@ button:hover{background:var(--red)}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink)}
 .out{display:none;background:var(--panel);padding:18px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 .out.on{display:block}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+button:disabled{opacity:.6;cursor:wait}
 .err{color:var(--red);font-size:14px;min-height:1.2em}
 .legal p,.legal li{font-size:15px;max-width:52em}
 .legal ul{padding-left:1.2em;margin:0 0 1em}
@@ -189,17 +191,19 @@ nav a.navcta{color:var(--red);font-weight:700}
     </div>
     <form id="pitch" novalidate>
       <div><label for="f-name">お名前 <b class="req">必須</b></label><input id="f-name" autocomplete="name" required></div>
+      <div><label for="f-email">返信先のメールアドレス <b class="req">必須</b></label><input id="f-email" type="email" inputmode="email" autocomplete="email" required></div>
       <div><label for="f-co">会社名またはプロジェクト名 <b class="req">必須</b></label><input id="f-co" required></div>
       <div><label for="f-stage">いまの段階</label>
         <select id="f-stage"><option>創業前（アイデア・試作）</option><option>創業済み・売上なし</option><option>売上あり・シード調達前</option><option>シード調達済み</option></select></div>
       <div><label for="f-what">何を、誰のために作っていますか <b class="req">必須</b> <span>3行ほどで</span></label><textarea id="f-what" required></textarea></div>
       <div><label for="f-url">参考URL <span>任意</span></label><input id="f-url" type="url" inputmode="url"></div>
+      <div class="hp" aria-hidden="true"><label for="f-hp">この欄は空のままにしてください</label><input id="f-hp" tabindex="-1" autocomplete="off"></div>
       <label class="chk"><input type="checkbox" id="f-ok" required>送った内容が投資の検討だけに使われることに同意します <b class="req">必須</b></label>
       <div class="err" id="f-err" role="alert"></div>
-      <button type="submit">内容を確認する</button>
-      <p id="f-send" hidden style="margin:0">下の内容を <a id="f-mail" href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a> へお送りください。リンクを押すとメールの下書きが開きます。</p>
-      <div class="out" id="f-out" aria-live="polite"></div>
-      <button type="button" class="ghost" id="f-copy" hidden>まとめた内容をコピー</button>
+      <button type="submit" id="f-submit">送信する</button>
+      <div class="out" id="f-out" role="status" tabindex="-1"></div>
+      <p id="f-send" hidden style="margin:0">うまく送れない場合は、<a id="f-mail" href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a> へ直接お送りください。</p>
+      <button type="button" class="ghost" id="f-copy" hidden>入力内容をコピー</button>
     </form>
   </div>
 </section>
@@ -227,7 +231,7 @@ nav a.navcta{color:var(--red);font-weight:700}
       <li>本人が関わる他の事業・サービス（共同所有の宿泊施設、トークン、アプリなど）は本サイトの投資とは無関係で、それらへの出資や購入をお誘いするものではありません。</li>
       <li>過去に関わった会社の上場は、各社の経営陣と従業員の成果です。将来の投資成果を示すものではありません。</li>
       <li>未上場企業への投資は、元本を失う可能性が高く、換金できない期間が長いものです。</li>
-      <li>フォームの内容はこの画面の中でまとめるだけで、ブラウザやサーバーには保存しません。お送りいただいたメールは、投資の検討とご連絡にだけ使い、検討を終えて不要になった時点で削除します。内容の確認や削除のご依頼は mail@yukihamada.jp へお送りください。</li>
+      <li>フォームの内容は相談の受付のためにサーバーに保存し、メールで本人に届きます。スパムを防ぐため、送信元のIPアドレスも記録します。いただいた内容は投資の検討とご連絡にだけ使い、検討を終えて不要になった時点で削除します。内容の確認や削除のご依頼は mail@yukihamada.jp へお送りください。</li>
       <li>文字の表示に Google Fonts を使っているため、閲覧時にGoogleのサーバーへ接続します。また、ページの閲覧数とボタンの利用数を、個人を特定しない形で数えています（入力内容は送りません）。</li>
     </ul>
   </div>
@@ -237,7 +241,7 @@ nav a.navcta{color:var(--red);font-weight:700}
 <footer class="band">
   <div class="wrap">
     <p><b>濱田優貴 投資事務所</b>　運営：濱田優貴（個人）</p>
-    <p>起業家のご相談・事業でのご協業：<a href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a>（出資に関するお問い合わせにはお答えできません）</p>
+    <p>起業家のご相談は上のフォームから。事業でのご協業：<a href="mailto:mail@yukihamada.jp">mail@yukihamada.jp</a>（出資に関するお問い合わせにはお答えできません）</p>
     <p><a href="https://yukihamada.jp/">yukihamada.jp</a></p>
     <p>© 2026 濱田優貴</p>
   </div>
@@ -247,21 +251,31 @@ nav a.navcta{color:var(--red);font-weight:700}
 <script>
 {
   const ev=l=>{try{navigator.sendBeacon&&navigator.sendBeacon('https://enabler-analytics.fly.dev/api/event',new Blob([JSON.stringify({s:location.hostname,p:location.pathname,k:'click',v:1,l})],{type:'application/json'}))}catch(e){}};
-  const f=document.getElementById('pitch'),out=document.getElementById('f-out'),err=document.getElementById('f-err'),cp=document.getElementById('f-copy');
+  const f=document.getElementById('pitch'),out=document.getElementById('f-out'),err=document.getElementById('f-err'),cp=document.getElementById('f-copy'),sb=document.getElementById('f-submit'),fb=document.getElementById('f-send'),mail=document.getElementById('f-mail');
   const v=id=>document.getElementById(id).value.trim();
-  f.addEventListener('submit',e=>{
+  const t0=Date.now();
+  const summary=()=>['【投資のご相談】','お名前：'+v('f-name'),'返信先：'+v('f-email'),'会社：'+v('f-co'),'段階：'+v('f-stage'),'内容：'+v('f-what'),'URL：'+(v('f-url')||'なし')].join('\n');
+  const fallback=()=>{fb.hidden=false;cp.hidden=false;mail.href='mailto:mail@yukihamada.jp?subject='+encodeURIComponent('投資のご相談：'+v('f-co'))+'&body='+encodeURIComponent(summary())};
+  f.addEventListener('submit',async e=>{
     e.preventDefault();
     const miss=[];
-    const url=v('f-url');
-    const chk=[['f-name',!!v('f-name'),'お名前'],['f-co',!!v('f-co'),'会社名'],['f-what',!!v('f-what'),'事業の説明'],['f-ok',document.getElementById('f-ok').checked,'同意のチェック'],['f-url',!url||/^https?:\/\/\S+$/.test(url),'URLの形式（https:// から）']];
+    const url=v('f-url'),em=v('f-email');
+    const chk=[['f-name',!!v('f-name'),'お名前'],['f-email',/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em),'返信先のメールアドレス'],['f-co',!!v('f-co'),'会社名'],['f-what',!!v('f-what'),'事業の説明'],['f-ok',document.getElementById('f-ok').checked,'同意のチェック'],['f-url',!url||/^https?:\/\/\S+$/.test(url),'URLの形式（https:// から）']];
     for(const [id,ok,name] of chk){document.getElementById(id).setAttribute('aria-invalid',ok?'false':'true');if(!ok)miss.push(name)}
-    if(miss.length){err.textContent='未入力または確認が必要な項目：'+miss.join('、');out.classList.remove('on');cp.hidden=true;document.getElementById('f-send').hidden=true;return}
-    err.textContent='';
-    out.textContent=['【投資のご相談】','お名前：'+v('f-name'),'会社：'+v('f-co'),'段階：'+v('f-stage'),'内容：'+v('f-what'),'URL：'+(url||'なし')].join('\n');
-    out.classList.add('on');cp.hidden=false;document.getElementById('f-send').hidden=false;document.getElementById('f-mail').focus();ev('invest_pitch_compose');document.getElementById('f-mail').href='mailto:mail@yukihamada.jp?subject='+encodeURIComponent('投資のご相談：'+v('f-co'))+'&body='+encodeURIComponent(out.textContent);
+    if(miss.length){err.textContent='未入力または確認が必要な項目：'+miss.join('、');return}
+    err.textContent='';sb.disabled=true;sb.textContent='送信しています…';
+    try{
+      const r=await fetch('/api/invest/inquiry',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:v('f-name'),email:em,company:v('f-co'),stage:v('f-stage'),what:v('f-what'),url,consent:true,hp:document.getElementById('f-hp').value,elapsed_ms:Date.now()-t0})});
+      const d=await r.json().catch(()=>({}));
+      if(r.ok&&d.ok){
+        for(const el of f.querySelectorAll('div:not(.out),label.chk,#f-submit'))el.hidden=true;
+        out.textContent='送信しました。ありがとうございます。2週間以内に、話を聞くかどうかを '+em+' へご連絡します。';
+        out.classList.add('on');out.focus();ev('invest_inquiry_sent');
+      }else{err.textContent=d.error||'送信できませんでした。';fallback();sb.disabled=false;sb.textContent='送信する'}
+    }catch(x){err.textContent='通信できませんでした。';fallback();sb.disabled=false;sb.textContent='送信する'}
   });
-  document.getElementById('f-mail').addEventListener('click',()=>ev('invest_mail_open'));
-  cp.addEventListener('click',async()=>{ev('invest_copy');try{await navigator.clipboard.writeText(out.textContent);cp.textContent='コピーしました'}catch(e){cp.textContent='コピーできませんでした。文章を選択してコピーしてください'}});
+  mail.addEventListener('click',()=>ev('invest_mail_open'));
+  cp.addEventListener('click',async()=>{ev('invest_copy');try{await navigator.clipboard.writeText(summary());cp.textContent='コピーしました'}catch(e){cp.textContent='コピーできませんでした'}});
 }
 </script>
 </body>
