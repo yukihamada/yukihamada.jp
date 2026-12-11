@@ -26,7 +26,7 @@
    COLOUR 白地、墨 #121212、朱 #d4150b を印だけに、灰青 #2e6f8e、薄灰青の面 #e6eef2
    TYPE Noto Serif JP 700 の見出し + Noto Sans JP の本文
    LAYOUT PC=見出しを全幅、その下に年表を全幅。スマホ=見出し→年表(縦)→本文 */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#4a5560,#a9b6bf);--red:light-dark(#d4150b,#ff5a4e);--slate:light-dark(#2e6f8e,#7fb6d1);--panel:light-dark(#e6eef2,#182730);--rule:light-dark(#cfd8dd,#2c3d47)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#38424b,#b8c4cc);--red:light-dark(#d4150b,#ff5a4e);--slate:light-dark(#2e6f8e,#7fb6d1);--panel:light-dark(#e6eef2,#182730);--rule:light-dark(#cfd8dd,#2c3d47)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -103,7 +103,13 @@ footer a{color:#eef2f4}
 @media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.cols>div{border-right:0;margin-right:0;border-bottom:1px solid var(--rule);padding-right:0}}
 @media(max-width:1100px){.tl ol{grid-template-columns:minmax(0,1fr)}.tl ol::before{left:9px;right:auto;top:0;bottom:0;width:2px;height:auto}.tl li{padding:0 0 22px 40px}.tl li::before{top:6px}.tl li.ipo::before{left:-2px;top:4px}}
 @media(max-width:760px){header.top{position:static}nav{margin-left:0}}
-.req{color:var(--red);font-weight:700}
+.req{color:var(--red);font-weight:700;white-space:nowrap}
+.cta{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 24px;background:var(--red);color:#fff;font-weight:700;text-decoration:none;border-radius:2px}
+.btn:hover{background:var(--ink);color:var(--bg)}
+.cta small{font-size:14px;color:var(--mute);max-width:32em}
+nav a.navcta{color:var(--red);font-weight:700}
+@media(max-width:600px){nav a:not(.navcta){display:none}nav{margin-left:auto}}
 [aria-invalid=true]{border-color:var(--red);border-width:2px}
 @media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:2px 0;white-space:normal}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute);font-weight:400}}
 @media(prefers-reduced-motion:no-preference){.tl li.ipo::before{animation:pulse 2.4s ease-out 1}}
@@ -120,6 +126,7 @@ footer a{color:#eef2f4}
     <a href="#founders">起業家の方へ</a>
     <a href="#investors">投資家の方へ</a>
     <a href="#legal">法令とリスク</a>
+    <a class="navcta" href="#founders">相談する</a>
   </nav>
 </header>
 
@@ -127,7 +134,8 @@ footer a{color:#eef2f4}
 <section class="band">
   <div class="wrap">
     <h1>立ち上げから上場までを、内側で見てきた。<br>次は、自分のお金と時間で伴走する。</h1>
-    <p class="lede">学生時代にサイブリッジを共同で創業し、メルカリでは取締役CPOとして上場を経験しました。NOT A HOTELの共同創業にも加わり、いまはイネブラを経営しながら、初期の起業家への投資を始めています。</p>
+    <p class="lede" id="lede">学生時代にサイブリッジを共同で創業し、メルカリでは取締役CPOとして上場を経験しました。NOT A HOTELの共同創業にも加わり、いまはイネブラを経営しながら、初期の起業家への投資を始めています。</p>
+    <div class="cta"><a class="btn" href="#pitch">起業家の方：3行で相談する</a><small>屋号での個人の活動です。金融商品取引業の登録業者ではなく、出資の募集もしていません。</small></div>
 
     <div class="tl" id="history">
       <ol aria-label="関わってきた会社の年表">
