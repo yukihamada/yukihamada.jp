@@ -220,10 +220,8 @@ struct AppState {
     // rtc_names forgets each peer on disconnect, so participants accumulate here and the
     // whole entry is consumed when the room empties (→ push_voice_summary).
     rtc_sessions: Mutex<HashMap<String, (i64, std::collections::BTreeSet<String>)>>,
-    // AI チャットの日次カウント: "ip:<ip>" / "email:<email>" → (JST日番号, 回数)
-    chat_daily: Mutex<HashMap<String, (u64, u32)>>,
-    // チャット用メール認証の OTP(email → コード/期限/試行回数)
-    chat_otp: Mutex<HashMap<String, chat_verify::OtpEntry>>,
+    // AI チャットの日次カウント + メール認証 OTP(/data/chat_quota.json に永続化)
+    chat_quota: chat_verify::QuotaStore,
     // チャット認証トークンの HMAC 秘密鍵(env CHAT_VERIFY_SECRET)
     chat_verify_secret: Option<String>,
 }
@@ -1698,13 +1696,7 @@ async fn room_transcript_post(
     headers: HeaderMap,
     Json(body): Json<TranscriptPost>,
 ) -> impl IntoResponse {
-    let ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .unwrap_or("?")
-        .trim()
-        .to_string();
+    let ip = extract_ip(&headers);
     // バケットは既存 chat_rate_limit を "tr:" プレフィックスで間借り(devil_lead と同パターン)
     if rate_limited(&state.chat_rate_limit, &format!("tr:{ip}"), 40, 60) {
         return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
@@ -3657,19 +3649,10 @@ document.getElementById('otp').addEventListener('keydown', e => {
 #[derive(serde::Deserialize)]
 struct OtpVerifyReq { email: String, code: String }
 
-/// Extract client IP from headers (Fly.io / reverse-proxy aware).
+/// Extract client IP: Fly-Client-IP, else the TCP peer (X-Forwarded-For / X-Real-IP are
+/// client-controlled and ignored).
 fn extract_client_ip(headers: &HeaderMap) -> String {
-    // Fly.io sets Fly-Client-IP; fall back to X-Forwarded-For, then X-Real-IP
-    if let Some(v) = headers.get("fly-client-ip").and_then(|v| v.to_str().ok()) {
-        return v.split(',').next().unwrap_or("unknown").trim().to_string();
-    }
-    if let Some(v) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        return v.split(',').next().unwrap_or("unknown").trim().to_string();
-    }
-    if let Some(v) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        return v.trim().to_string();
-    }
-    "unknown".to_string()
+    chat_verify::real_client_ip(headers)
 }
 
 async fn fanclub_send_otp(
@@ -4099,7 +4082,7 @@ async fn chat_verify_send(
         .send().await;
     match res {
         Ok(r) if r.status().is_success() => {
-            chat_verify::otp_issue(&state.chat_otp, &email, &code, now_secs());
+            chat_verify::otp_issue(&state.chat_quota, &email, &code, now_secs());
             (cors_headers(), Json(serde_json::json!({"ok": true, "expires_in": chat_verify::OTP_TTL_SECS}))).into_response()
         }
         Ok(r) => {
@@ -4129,7 +4112,7 @@ async fn chat_verify_check(
     };
     let now = now_secs();
     use chat_verify::OtpCheck;
-    match chat_verify::otp_check(&state.chat_otp, &email, code, now) {
+    match chat_verify::otp_check(&state.chat_quota, &email, code, now) {
         OtpCheck::Ok => {
             let exp = now + chat_verify::TOKEN_TTL_SECS;
             let token = chat_verify::make_token(&secret, &email, exp);
@@ -6880,13 +6863,24 @@ fn make_chat_tools() -> serde_json::Value {
     ])
 }
 
+/// 実クライアント IP(fly-client-ip → 接続元)。X-Forwarded-For は偽装できるので使わない。
 fn extract_ip(headers: &HeaderMap) -> String {
-    headers.get("x-forwarded-for")
-        .or_else(|| headers.get("fly-client-ip"))
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("unknown")
-        .split(',').next().unwrap_or("unknown")
-        .trim().to_string()
+    chat_verify::real_client_ip(headers)
+}
+
+/// 接続元アドレスを内部ヘッダーに付ける(クライアントが送った同名ヘッダーは捨てる)。
+async fn stamp_peer_ip(
+    mut req: axum::http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+) -> Response {
+    req.headers_mut().remove(chat_verify::PEER_IP_HEADER);
+    let peer = req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string());
+    if let Some(v) = peer.and_then(|p| p.parse().ok()) {
+        req.headers_mut().insert(chat_verify::PEER_IP_HEADER, v);
+    }
+    next.run(req).await
 }
 
 async fn chat_page() -> impl IntoResponse {
@@ -6906,7 +6900,7 @@ async fn chat_handler(
         let token = headers.get("x-chat-token").and_then(|v| v.to_str().ok()).map(str::to_string)
             .or_else(|| req.verify_token.clone());
         let now = now_secs();
-        match chat_verify::gate(&state.chat_daily, state.chat_verify_secret.as_deref(), &real_ip, token.as_deref(), now) {
+        match chat_verify::gate(&state.chat_quota, state.chat_verify_secret.as_deref(), &real_ip, token.as_deref(), now) {
             chat_verify::Gate::Anon(_) | chat_verify::Gate::Verified(..) => {}
             chat_verify::Gate::NeedVerify { used, invalid_token } => {
                 return (StatusCode::UNAUTHORIZED, cors_headers(),
@@ -7671,13 +7665,7 @@ async fn mcp_handler(
     }
 
     // Rate limit: 30 requests per minute per IP
-    let ip = headers.get("x-forwarded-for")
-        .or_else(|| headers.get("fly-client-ip"))
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("unknown")
-        .split(',').next().unwrap_or("unknown")
-        .trim()
-        .to_string();
+    let ip = extract_ip(&headers);
     if rate_limited(&state.mcp_rate_limit, &ip, 30, 60) {
         return (StatusCode::TOO_MANY_REQUESTS, cors_headers,
             axum::Json(serde_json::json!({"error": "Rate limit exceeded"}))).into_response();
@@ -8402,8 +8390,8 @@ async fn main() {
         rtc_rooms: Mutex::new(HashMap::new()),
         rtc_names: Mutex::new(HashMap::new()),
         rtc_sessions: Mutex::new(HashMap::new()),
-        chat_daily: Mutex::new(HashMap::new()),
-        chat_otp: Mutex::new(HashMap::new()),
+        chat_quota: chat_verify::QuotaStore::open(std::path::PathBuf::from(
+            std::env::var("MEET_DATA_DIR").unwrap_or_else(|_| "/data".to_string())).join("chat_quota.json")),
         chat_verify_secret: std::env::var("CHAT_VERIFY_SECRET").ok().filter(|s| s.len() >= 16),
     });
     std::fs::create_dir_all(VIDEO_DIR).ok();
@@ -8682,13 +8670,14 @@ async fn main() {
         .with_state(state)
         .layer(CompressionLayer::new())
         .layer(axum::middleware::from_fn(security_headers))
-        .layer(axum::middleware::from_fn(redirect_hamada_tokyo));
+        .layer(axum::middleware::from_fn(redirect_hamada_tokyo))
+        .layer(axum::middleware::from_fn(stamp_peer_ip));
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let addr = format!("0.0.0.0:{port}");
     println!("listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
 }
 
 #[cfg(test)]

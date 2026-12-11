@@ -6,9 +6,13 @@
 //! - トークン = base64url("email|exp") + "." + hex(HMAC-SHA256(secret, "chat_verify:" + payload))。
 //!   秘密鍵は env `CHAT_VERIFY_SECRET`(fly secrets)。
 //!
-//! 状態はメモリ上(マシン再起動で当日のカウントはリセットされる)。
+//! 日次カウントと OTP は `QuotaStore` が持ち、ボリューム(/data)上の JSON に毎回
+//! 書き出す(tmp → rename)。再起動・デプロイ後も当日のカウントは続く。
+//! 増分は 1 つの Mutex の中で「確認 → 加算 → 書き出し」をまとめて行うので、
+//! 同時リクエストでも上限を超えて通らない(本番は 1 マシン)。
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub const ANON_DAILY_LIMIT: u32 = 5;
@@ -31,19 +35,19 @@ pub fn next_jst_midnight(now: u64) -> u64 {
     (jst_day(now) + 1) * 86400 - 9 * 3600
 }
 
-/// 実クライアント IP。Fly では `fly-client-ip` を最優先(X-Forwarded-For は先頭を偽装できる)。
+/// サーバー自身が付ける接続元アドレスのヘッダー(クライアントが送った同名ヘッダーは
+/// main.rs の stamp_peer_ip ミドルウェアで必ず消してから付け直す)。
+pub const PEER_IP_HEADER: &str = "x-yjp-peer-ip";
+
+/// 実クライアント IP。Fly のプロキシが上書きする `fly-client-ip` を使い、無ければ
+/// TCP の接続元アドレス。X-Forwarded-For はクライアントが自由に書けるので使わない。
 pub fn real_client_ip(headers: &axum::http::HeaderMap) -> String {
-    let get = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(|s| s.trim().to_string());
-    if let Some(v) = get("fly-client-ip").filter(|s| !s.is_empty()) {
-        return v;
-    }
-    // ローカル/非 Fly 環境向けのフォールバック(本番では fly-client-ip が必ず付く)
-    if let Some(v) = get("x-forwarded-for") {
-        if let Some(last) = v.split(',').map(str::trim).filter(|s| !s.is_empty()).last() {
-            return last.to_string();
-        }
-    }
-    "unknown".to_string()
+    let get = |k: &str| headers.get(k).and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
+        .filter(|s| !s.is_empty());
+    get("fly-client-ip")
+        .or_else(|| get(PEER_IP_HEADER))
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// 日次カウントのキー。IPv6 は /64 単位(一時アドレスを回して上限を逃れるのを防ぐ)。
@@ -111,21 +115,70 @@ pub fn verify_token(secret: &str, token: &str, now: u64) -> Option<String> {
     normalize_email(email)
 }
 
+// ── 永続ストア ──
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+pub struct QuotaData {
+    /// "ip:<ip>" / "email:<email>" → (JST日番号, 回数)
+    #[serde(default)]
+    daily: HashMap<String, (u64, u32)>,
+    /// email → OTP(コードはハッシュで保存)
+    #[serde(default)]
+    otp: HashMap<String, OtpEntry>,
+}
+
+pub struct QuotaStore {
+    path: Option<PathBuf>,
+    data: Mutex<QuotaData>,
+}
+
+impl QuotaStore {
+    /// path の JSON を読み込む(無い・壊れている時は空で始める)。
+    pub fn open(path: PathBuf) -> Self {
+        let data = std::fs::read_to_string(&path).ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        QuotaStore { path: Some(path), data: Mutex::new(data) }
+    }
+
+    /// ファイルに書かない(テスト用)。
+    #[cfg(test)]
+    pub fn memory() -> Self {
+        QuotaStore { path: None, data: Mutex::new(QuotaData::default()) }
+    }
+
+    /// ロックを持ったまま呼ぶ: 古いエントリを捨てて書き出す。
+    fn save(&self, d: &mut QuotaData, now: u64) {
+        let today = jst_day(now);
+        d.daily.retain(|_, (day, _)| *day >= today);
+        d.otp.retain(|_, e| e.exp > now);
+        let Some(path) = &self.path else { return };
+        let Ok(s) = serde_json::to_string(&*d) else { return };
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() {
+            if let Err(e) = std::fs::rename(&tmp, path) {
+                eprintln!("chat quota save failed: {e}");
+            }
+        } else {
+            eprintln!("chat quota save failed: {}", tmp.display());
+        }
+    }
+}
+
 // ── 日次カウント ──
 
 /// key の当日カウントを 1 増やせるなら増やして Ok(使用後の回数)、上限なら Err(現在の回数)。
-pub fn take_daily(store: &Mutex<HashMap<String, (u64, u32)>>, key: &str, limit: u32, now: u64) -> Result<u32, u32> {
+/// 確認・加算・書き出しは 1 つのロックの中で行う(同時リクエストでも上限を超えない)。
+pub fn take_daily(store: &QuotaStore, key: &str, limit: u32, now: u64) -> Result<u32, u32> {
     let day = jst_day(now);
-    let mut map = store.lock().unwrap();
-    // 古い日のエントリを掃除(肥大化防止)
-    if map.len() > 20_000 {
-        map.retain(|_, (d, _)| *d == day);
-    }
-    let e = map.entry(key.to_string()).or_insert((day, 0));
+    let mut d = store.data.lock().unwrap();
+    let e = d.daily.entry(key.to_string()).or_insert((day, 0));
     if e.0 != day { *e = (day, 0); }
     if e.1 >= limit { return Err(e.1); }
     e.1 += 1;
-    Ok(e.1)
+    let n = e.1;
+    store.save(&mut d, now);
+    Ok(n)
 }
 
 #[derive(Debug, PartialEq)]
@@ -142,7 +195,7 @@ pub enum Gate {
 
 /// チャット1回ぶんの可否判定(許可時はカウントを消費する)。
 pub fn gate(
-    store: &Mutex<HashMap<String, (u64, u32)>>,
+    store: &QuotaStore,
     secret: Option<&str>,
     ip: &str,
     token: Option<&str>,
@@ -172,7 +225,9 @@ pub fn gate(
 
 // ── OTP ──
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct OtpEntry {
+    /// sha256(email + ":" + code) の hex(平文のコードはディスクに残さない)
     pub code: String,
     pub exp: u64,
     pub attempts: u8,
@@ -187,31 +242,39 @@ pub enum OtpCheck {
     NotFound,
 }
 
-pub fn otp_issue(store: &Mutex<HashMap<String, OtpEntry>>, email: &str, code: &str, now: u64) {
-    let mut map = store.lock().unwrap();
-    map.retain(|_, e| e.exp > now);
-    map.insert(email.to_string(), OtpEntry { code: code.to_string(), exp: now + OTP_TTL_SECS, attempts: 0 });
+fn code_hash(email: &str, code: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("{email}:{}", code.trim()).as_bytes())
+        .iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-pub fn otp_check(store: &Mutex<HashMap<String, OtpEntry>>, email: &str, code: &str, now: u64) -> OtpCheck {
-    let mut map = store.lock().unwrap();
-    let Some(e) = map.get_mut(email) else { return OtpCheck::NotFound };
-    if now >= e.exp {
-        map.remove(email);
-        return OtpCheck::Expired;
+pub fn otp_issue(store: &QuotaStore, email: &str, code: &str, now: u64) {
+    let mut d = store.data.lock().unwrap();
+    d.otp.insert(email.to_string(), OtpEntry { code: code_hash(email, code), exp: now + OTP_TTL_SECS, attempts: 0 });
+    store.save(&mut d, now);
+}
+
+pub fn otp_check(store: &QuotaStore, email: &str, code: &str, now: u64) -> OtpCheck {
+    let mut d = store.data.lock().unwrap();
+    let result = {
+        let Some(e) = d.otp.get_mut(email) else { return OtpCheck::NotFound };
+        if now >= e.exp {
+            OtpCheck::Expired
+        } else if e.attempts >= OTP_MAX_ATTEMPTS {
+            return OtpCheck::TooManyAttempts;
+        } else if ct_eq(e.code.as_bytes(), code_hash(email, code).as_bytes()) {
+            OtpCheck::Ok
+        } else {
+            e.attempts += 1;
+            if e.attempts >= OTP_MAX_ATTEMPTS { OtpCheck::TooManyAttempts }
+            else { OtpCheck::Wrong { remaining: OTP_MAX_ATTEMPTS - e.attempts } }
+        }
+    };
+    if matches!(result, OtpCheck::Ok | OtpCheck::Expired) {
+        d.otp.remove(email);
     }
-    if e.attempts >= OTP_MAX_ATTEMPTS {
-        return OtpCheck::TooManyAttempts;
-    }
-    if ct_eq(e.code.as_bytes(), code.trim().as_bytes()) {
-        map.remove(email);
-        return OtpCheck::Ok;
-    }
-    e.attempts += 1;
-    if e.attempts >= OTP_MAX_ATTEMPTS {
-        return OtpCheck::TooManyAttempts;
-    }
-    OtpCheck::Wrong { remaining: OTP_MAX_ATTEMPTS - e.attempts }
+    store.save(&mut d, now);
+    result
 }
 
 /// 未認証で上限に達した時の 401 本文(API/curl 利用者向けの説明つき)。
@@ -244,7 +307,7 @@ mod tests {
 
     #[test]
     fn sixth_anon_message_needs_verify() {
-        let store = Mutex::new(HashMap::new());
+        let store = QuotaStore::memory();
         for i in 1..=5 {
             assert_eq!(gate(&store, Some(S), "1.2.3.4", None, NOW), Gate::Anon(i));
         }
@@ -268,7 +331,7 @@ mod tests {
 
     #[test]
     fn valid_token_passes_and_forged_rejected() {
-        let store = Mutex::new(HashMap::new());
+        let store = QuotaStore::memory();
         for _ in 0..5 { gate(&store, Some(S), "9.9.9.9", None, NOW); }
         let tok = make_token(S, "a@example.com", NOW + TOKEN_TTL_SECS);
         assert_eq!(gate(&store, Some(S), "9.9.9.9", Some(&tok), NOW), Gate::Verified("a@example.com".into(), 1));
@@ -301,7 +364,7 @@ mod tests {
 
     #[test]
     fn verified_daily_cap() {
-        let store = Mutex::new(HashMap::new());
+        let store = QuotaStore::memory();
         let tok = make_token(S, "c@example.com", NOW + 100);
         for _ in 0..VERIFIED_DAILY_LIMIT {
             assert!(matches!(gate(&store, Some(S), "1.1.1.1", Some(&tok), NOW), Gate::Verified(..)));
@@ -316,7 +379,7 @@ mod tests {
 
     #[test]
     fn otp_wrong_capped_expired() {
-        let store = Mutex::new(HashMap::new());
+        let store = QuotaStore::memory();
         otp_issue(&store, "a@example.com", "123456", NOW);
         assert_eq!(otp_check(&store, "a@example.com", "000000", NOW), OtpCheck::Wrong { remaining: 4 });
         assert_eq!(otp_check(&store, "a@example.com", "123456", NOW), OtpCheck::Ok);
@@ -342,18 +405,82 @@ mod tests {
         for bad in ["", "foo", "a@b", "a@@b.com", "a|b@c.com", "a b@c.com", "@c.com", "a@.com", "a@c..com"] {
             assert_eq!(normalize_email(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn xff_spoof_ignored() {
         let mut h = axum::http::HeaderMap::new();
+        // X-Forwarded-For だけでは IP として扱わない
         h.insert("x-forwarded-for", "6.6.6.6, 2.2.2.2".parse().unwrap());
-        assert_eq!(real_client_ip(&h), "2.2.2.2");
+        assert_eq!(real_client_ip(&h), "unknown");
+        // 接続元(ミドルウェアが付ける)
+        h.insert(PEER_IP_HEADER, "7.7.7.7".parse().unwrap());
+        assert_eq!(real_client_ip(&h), "7.7.7.7");
+        // Fly の実 IP が最優先。XFF をいくら変えても同じ
         h.insert("fly-client-ip", "3.3.3.3".parse().unwrap());
         assert_eq!(real_client_ip(&h), "3.3.3.3");
+        h.insert("x-forwarded-for", "1.1.1.1".parse().unwrap());
+        assert_eq!(real_client_ip(&h), "3.3.3.3");
+    }
+
+    fn tmp_path(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("cq-{}-{}-{name}.json", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn counts_and_otp_survive_restart() {
+        let path = tmp_path("restart");
+        {
+            let store = QuotaStore::open(path.clone());
+            for i in 1..=3 { assert_eq!(gate(&store, Some(S), "1.2.3.4", None, NOW), Gate::Anon(i)); }
+            otp_issue(&store, "a@example.com", "123456", NOW);
+            assert_eq!(otp_check(&store, "a@example.com", "000000", NOW), OtpCheck::Wrong { remaining: 4 });
+        }
+        // 平文のコードはディスクに無い
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("123456"));
+        // 「再起動」= 同じファイルから新しい状態を作る
+        let store = QuotaStore::open(path.clone());
+        assert_eq!(gate(&store, Some(S), "1.2.3.4", None, NOW), Gate::Anon(4));
+        assert_eq!(gate(&store, Some(S), "1.2.3.4", None, NOW), Gate::Anon(5));
+        let store = QuotaStore::open(path.clone());
+        assert_eq!(gate(&store, Some(S), "1.2.3.4", None, NOW), Gate::NeedVerify { used: 5, invalid_token: false });
+        // 試行回数も引き継ぐ
+        assert_eq!(otp_check(&store, "a@example.com", "000000", NOW), OtpCheck::Wrong { remaining: 3 });
+        assert_eq!(otp_check(&store, "a@example.com", "123456", NOW), OtpCheck::Ok);
+        // 翌日分は書き出し時に掃除される
+        let store = QuotaStore::open(path.clone());
+        assert_eq!(gate(&store, Some(S), "1.2.3.4", None, next_jst_midnight(NOW)), Gate::Anon(1));
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn concurrent_increments_never_exceed_limit() {
+        let path = tmp_path("atomic");
+        let store = std::sync::Arc::new(QuotaStore::open(path.clone()));
+        let handles: Vec<_> = (0..32).map(|_| {
+            let st = store.clone();
+            std::thread::spawn(move || take_daily(&st, "ip:5.5.5.5", ANON_DAILY_LIMIT, NOW))
+        }).collect();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let mut oks: Vec<u32> = results.iter().filter_map(|r| r.ok()).collect();
+        oks.sort();
+        assert_eq!(oks, vec![1, 2, 3, 4, 5]);
+        assert_eq!(results.iter().filter(|r| r.is_err()).count(), 27);
+        // ディスク上も 5
+        let again = QuotaStore::open(path.clone());
+        assert_eq!(take_daily(&again, "ip:5.5.5.5", ANON_DAILY_LIMIT, NOW), Err(5));
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
     fn ipv6_counted_per_64() {
         assert_eq!(quota_ip_key("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
         assert_eq!(quota_ip_key("::ffff:1.2.3.4"), "1.2.3.4");
-        let store = Mutex::new(HashMap::new());
+        let store = QuotaStore::memory();
         for i in 0..5 {
             assert!(matches!(gate(&store, Some(S), &format!("2001:db8:1:2::{i}"), None, NOW), Gate::Anon(_)));
         }
