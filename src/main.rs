@@ -8519,6 +8519,8 @@ async fn main() {
         .route("/theater", get(theater_page))
         .nest_service("/chords", ServeDir::new("public/chords"))
         .nest_service("/atama", ServeDir::new("public/atama"))
+        // 愛犬エレのブログ(静的・自己完結HTML)
+        .nest_service("/ele", ServeDir::new("public/ele"))
         .route("/api/chords/{slug}", get(api_chords_get))
         .route("/api/admin/chords/{slug}", post(api_chords_save))
         // 🎬 紙芝居シアター: MUのインタラクティブ紙芝居5本(launcher=index.html)
