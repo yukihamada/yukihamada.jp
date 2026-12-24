@@ -8512,6 +8512,7 @@ async fn main() {
         // 投資事務所ページ(静的・自己完結HTML)
         .route("/api/invest/inquiry", post(invest_inquiry))
         .nest_service("/invest", ServeDir::new("public/invest"))
+        .nest_service("/acotuner", ServeDir::new("public/acotuner"))
         .nest_service("/blank", ServeDir::new("public/blank"))
                 .nest_service("/anime", ServeDir::new("public/anime"))
         .nest_service("/kamisibai", ServeDir::new("public/kamisibai"))
