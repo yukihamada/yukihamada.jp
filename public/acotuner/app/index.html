@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aco Tuner — アコギ チューナー</title>
+<meta name="description" content="アコースティックギター用チューナー。0.1セント単位の表示・全弦チェック・オクターブ調整・オフライン対応。">
+<meta name="theme-color" content="#07080a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Aco Tuner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{
+  --bg:#07080a;--s1:#101215;--s2:#16191d;--s3:#1f2329;--line:rgba(255,255,255,.065);--line2:rgba(255,255,255,.11);
+  --fg:#f3f1ec;--mute:#8f949c;--dim:#868b93;--ok:#3ef0a1;--warn:#ffc25c;--bad:#ff6b6b;--acc:#e7c27d;--acc2:#c99a4b;
+  --round:ui-rounded,"SF Pro Rounded",-apple-system,"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;
+  --r:20px;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{overflow-x:hidden;margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+body{min-height:100dvh}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:10px}
+.app{max-width:560px;margin:0 auto;padding:calc(12px + var(--safe-t)) 16px calc(96px + var(--safe-b));display:flex;flex-direction:column;gap:14px;min-height:100dvh}
+/* header */
+.top{display:flex;align-items:center;gap:10px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;letter-spacing:.01em}
+.brand span{white-space:nowrap}
+@media(max-width:400px){.brand{font-size:14px;gap:7px}.top{gap:7px}}
+.brand svg{width:26px;height:26px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-size:13px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+.chip .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(52,227,154,.18)}
+.chip small{color:var(--mute)}
+.top .chip{margin-left:auto;min-width:0}
+.iconbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--s2);border:1px solid var(--line);flex:none}
+.iconbtn svg{width:20px;height:20px}
+/* cards */
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:18px;position:relative}
+.view{display:none;flex-direction:column;gap:14px}
+.view.on{display:flex}
+/* tuner hero */
+.hero{text-align:center;padding:22px 14px 14px;overflow:hidden;isolation:isolate}
+.hero{background:radial-gradient(120% 80% at 50% 0%,#151b22 0%,var(--s1) 60%)}
+.hero::before{content:"";position:absolute;inset:-30% -10% auto;height:120%;background:radial-gradient(closest-side,var(--glow,transparent),transparent 70%);opacity:.0;transition:opacity .35s,background .35s;z-index:-1}
+.hero.ok::before{--glow:rgba(52,227,154,.32);opacity:1}
+.hero.near::before{--glow:rgba(255,190,85,.14);opacity:1}
+.strlabel{font-size:13px;color:var(--mute);height:18px;letter-spacing:.04em}
+.note{min-width:1.3em;font-size:clamp(88px,26vw,132px);font-weight:700;line-height:.95;letter-spacing:-.04em;margin-top:2px;color:var(--dim);transition:color .2s;font-feature-settings:"tnum"}
+.notewrap{display:flex;align-items:center;justify-content:center;gap:clamp(8px,4vw,28px);margin-top:2px}
+.chev{width:clamp(22px,7vw,34px);height:clamp(22px,7vw,34px);color:#2a313c;transition:color .15s,transform .15s;flex:none}
+.chev.lit{color:var(--warn)}.chev.lit.far{color:var(--bad)}
+.chev.l.lit{transform:translateX(-3px)}.chev.r.lit{transform:translateX(3px)}
+.note sub{font-size:.28em;font-weight:500;letter-spacing:0;color:var(--mute);vertical-align:baseline;margin-left:.06em}
+.cents{font-variant-numeric:tabular-nums;font-size:26px;font-weight:650;margin-top:8px;height:32px;transition:color .2s}
+.cents .u{font-size:14px;font-weight:500;color:var(--mute);margin-left:4px}
+.hint{font-size:16px;font-weight:600;margin-top:4px;height:22px;transition:color .2s}
+.hz{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12.5px;margin-top:6px;height:16px}
+canvas{display:block;width:100%}
+#gauge{height:min(42vw,190px);margin-top:6px}
+#strobe{height:30px;border-radius:15px;margin:8px auto 0;max-width:420px;background:#0a0d11;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.overlay{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:var(--s1);border-radius:var(--r);text-align:center}
+.overlay h2{margin:0;font-size:20px}
+.overlay p{margin:0;color:var(--mute);font-size:14px;line-height:1.6;max-width:320px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;padding:12px 18px;font-weight:650;font-size:15px;background:var(--s3);border:1px solid var(--line2);min-height:46px}
+.btn.primary{background:var(--acc);color:#06101f;border:0;padding:15px 26px;font-size:16px}
+.btn.small{padding:8px 14px;font-size:13px;min-height:44px;border-radius:11px;font-weight:600}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--bad)}
+.btn[aria-pressed=true]{background:rgba(138,180,255,.16);border-color:var(--acc);color:var(--acc)}
+/* strings */
+.strings{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+.peg{position:relative;border-radius:14px;background:var(--s2);border:1px solid var(--line);padding:11px 0 9px;text-align:center;transition:border-color .2s,background .2s,transform .1s}
+.peg:active{transform:scale(.97)}
+.peg b{display:block;font-size:20px;font-weight:700;line-height:1.1}
+.peg small{display:block;color:var(--mute);font-size:10.5px;margin-top:2px}
+.peg .mini{height:3px;margin:8px 9px 0;border-radius:2px;background:var(--s3);position:relative;overflow:hidden}
+.peg:not(.active) .mini i{opacity:.45}
+.peg .mini i{position:absolute;top:0;bottom:0;width:3px;left:calc(50% - 1.5px);border-radius:2px;background:transparent}
+.peg.active{border-color:var(--acc);background:rgba(138,180,255,.08)}
+.peg.next{border-color:var(--line2);border-style:dashed}
+.peg.locked::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:2px;background:var(--acc)}
+.peg.done{background:rgba(52,227,154,.09);border-color:rgba(52,227,154,.45)}
+.peg.done b{color:var(--ok)}
+.peg.done small::before{content:'✓ ';color:var(--ok);font-weight:700}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.actions .btn{gap:6px;padding:8px 4px;white-space:nowrap;font-size:14px;min-width:0}
+.actions svg{width:16px;height:16px;flex:none}
+@media(max-width:430px){.actions svg{display:none}.actions .btn{font-size:13px;letter-spacing:0}}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row.end{justify-content:flex-end}
+.sub{font-size:12px;color:var(--mute);line-height:1.6}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 12px}
+.sec-h h3{margin:0;font-size:15px}
+/* tabs */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:8px 12px calc(8px + var(--safe-b));background:linear-gradient(to top,rgba(11,13,16,.98) 60%,rgba(11,13,16,0));}
+.tabs .in{-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);background:rgba(18,22,27,.82)!important;max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:5px}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 7px;border-radius:13px;color:var(--mute);font-size:11px;font-weight:600}
+.tab svg{width:21px;height:21px}
+.tab[aria-selected=true]{background:var(--s3);color:var(--fg)}
+/* strum */
+.srow{display:grid;grid-template-columns:52px 1fr 74px;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.srow:first-child{border-top:0}
+.srow .lab b{font-size:18px}.srow .lab small{display:block;color:var(--mute);font-size:11px}
+.meter{height:26px;border-radius:8px;background:var(--s2);position:relative;overflow:hidden}
+.meter::before{content:"";position:absolute;left:calc(50% - 6%);width:12%;top:0;bottom:0;background:rgba(52,227,154,.12)}
+.meter::after{content:"";position:absolute;left:50%;top:4px;bottom:4px;width:1px;background:var(--line2)}
+.meter i{position:absolute;top:4px;bottom:4px;width:6px;margin-left:-3px;border-radius:3px;left:50%;background:var(--dim);transition:left .25s,background .25s;z-index:1}
+.srow.ref .lab b{color:var(--mute)}
+.sval small{font-size:10px;font-weight:600;color:var(--mute)}
+.sval{text-align:right;font-variant-numeric:tabular-nums;font-weight:650;font-size:15px}
+.big-status{font-size:15px;font-weight:600;min-height:22px}
+/* intonation */
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.step{border-radius:16px;background:var(--s2);border:1px solid var(--line);padding:14px}
+.step.cur{border-color:var(--acc)}
+.step.got{border-color:rgba(52,227,154,.5)}
+.step .k{font-size:11.5px;color:var(--mute)}
+.step .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:6px}
+.step .p{height:4px;border-radius:2px;background:var(--s3);margin-top:10px;overflow:hidden}
+.step .p i{display:block;height:100%;width:0;background:var(--acc);transition:width .1s}
+.verdict{border-radius:16px;padding:16px;background:var(--s2);border:1px solid var(--line)}
+.verdict .d{font-size:34px;font-weight:750;font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{min-height:44px;padding:8px 12px;border-radius:11px;background:var(--s2);border:1px solid var(--line);font-size:13px;font-weight:600}
+.chips button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:rgba(138,180,255,.1)}
+/* history */
+.hbar{display:grid;grid-template-columns:52px 1fr 58px;gap:10px;align-items:center;padding:7px 0}
+.hbar .track{height:12px;border-radius:6px;background:var(--s2);overflow:hidden}
+.hbar .track i{display:block;height:100%;border-radius:6px;background:var(--acc)}
+.hbar .num{text-align:right;font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute)}
+.hbar.worst .track i{background:var(--warn)}
+table.log{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+table.log th,table.log td{padding:7px 4px;text-align:right;border-top:1px solid var(--line)}
+table.log th:first-child,table.log td:first-child{text-align:left;color:var(--mute)}
+table.log th{color:var(--mute);font-weight:600}
+.empty{color:var(--mute);font-size:14px;text-align:center;padding:28px 8px;line-height:1.7}
+/* level */
+.level{position:relative;height:8px;border-radius:4px;background:var(--s2);overflow:hidden;flex:1;min-width:90px}
+.level i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--acc);border-radius:4px}
+.level b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--warn)}
+/* sheet */
+dialog{border:0;padding:0;background:transparent;color:var(--fg);max-width:560px;width:100%;margin:auto auto 0;max-height:92dvh}
+dialog::backdrop{background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.sheet{background:var(--s1);border:1px solid var(--line2);border-bottom:0;border-radius:24px 24px 0 0;padding:10px 18px calc(22px + var(--safe-b));max-height:92dvh;overflow:auto}
+.grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 12px}
+.sheet h2{font-size:18px;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between}
+.field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-size:15px}
+.field:first-of-type{border-top:0}
+.field .l small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.field select,.field input[type=number],.field input[type=text]{min-height:44px;background:var(--s2);border:1px solid var(--line2);border-radius:11px;padding:9px 11px;font-size:15px}
+.field select{max-width:62%}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:44px;height:44px;touch-action:manipulation;border-radius:10px;background:var(--s2);border:1px solid var(--line2);font-size:18px}
+.stepper output{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-weight:650}
+.switch{position:relative;width:50px;height:30px;flex:none}
+.switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}
+.switch span{position:absolute;inset:0;border-radius:15px;background:var(--s3);transition:.2s}
+.switch span::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}
+.switch input:checked+span{background:var(--ok)}
+.switch input:checked+span::after{transform:translateX(20px)}
+input[type=range]{accent-color:var(--acc);flex:1;min-width:0}
+.edrow{display:grid;grid-template-columns:44px 1fr 1fr 92px;gap:6px;align-items:center;margin-top:8px}
+.edrow select,.edrow input{min-height:44px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:8px;font-size:14px;width:100%}
+.edrow span{color:var(--mute);font-size:13px}
+.note-box{background:var(--s2);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.65;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:calc(98px + var(--safe-b));transform:translate(-50%,20px);opacity:0;background:var(--s3);border:1px solid var(--line2);padding:10px 16px;border-radius:12px;font-size:14px;transition:.25s;pointer-events:none;z-index:20;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media(min-width:700px){#gauge{height:220px}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+body.running .needmic{display:none}
+.needmic{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+.needmic p{margin:0;color:var(--mute);font-size:14px}
+.presets{display:flex;gap:6px;margin-top:8px;justify-content:flex-end}
+@media(min-width:900px){
+  .app{max-width:600px;padding-top:28px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ======== v3 visual system: black + brass ======== */
+body{background:radial-gradient(140% 60% at 50% -10%,#15130f 0%,var(--bg) 55%) fixed,var(--bg)}
+.top{min-height:44px}
+.brand{font-family:var(--round);font-weight:700;font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--fg)}
+.brand svg{width:28px;height:28px;filter:drop-shadow(0 2px 8px rgba(231,194,125,.18))}
+.brand em{font-style:normal;color:var(--acc)}
+.chip{background:rgba(255,255,255,.04);border-color:var(--line2);font-weight:600;padding:9px 14px;min-height:44px}
+.chip::after{content:"";width:6px;height:6px;border-right:1.6px solid var(--mute);border-bottom:1.6px solid var(--mute);transform:rotate(45deg) translateY(-2px);margin-left:2px;flex:none}
+.iconbtn{background:rgba(255,255,255,.04);border-color:var(--line2)}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,.012));border-color:var(--line);box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+.hero{background:transparent!important;border:0;box-shadow:none;padding:8px 4px 6px;overflow:visible}
+.hero::before{inset:-6% 0 auto;height:105%;transition:opacity .45s,background .45s}
+.hero.ok::before{--glow:rgba(62,240,161,.30)}
+.hero.near::before{--glow:rgba(255,194,92,.12)}
+.strlabel{font-family:var(--round);font-size:13px;font-weight:700;letter-spacing:.16em;color:var(--acc);height:20px;margin-top:6px}
+.note{font-family:var(--round);font-size:clamp(108px,34vw,170px);font-weight:800;letter-spacing:-.05em;line-height:.9;color:#3a3e45;text-shadow:0 0 0 transparent;transition:color .2s,text-shadow .3s}
+.hero.ok .note{text-shadow:0 0 42px rgba(62,240,161,.45)}
+.note sub{font-family:var(--round);font-weight:600;font-size:.26em;color:var(--mute)}
+.chev{color:#24272c}
+.cents{font-family:var(--round);font-size:30px;font-weight:700;margin-top:10px;height:36px}
+.cents .u{font-size:14px;font-weight:600;letter-spacing:.04em}
+.hint{font-size:22px;font-weight:800;letter-spacing:.02em;height:30px;margin-top:2px}
+.hz{font-size:12px;letter-spacing:.02em;color:var(--dim)}
+#gauge{height:min(48vw,230px);margin-top:4px}
+#strobe{height:26px;border-radius:13px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045);max-width:360px}
+/* start: big round button */
+.overlay{background:transparent;border-radius:0;gap:16px;padding:18px 18px 8px}
+.overlay h2{font-family:var(--round);font-size:22px;font-weight:800;letter-spacing:.01em}
+.overlay p{font-size:13.5px;max-width:300px}
+.startcirc{position:relative;width:148px;height:148px;border-radius:50%;display:grid;place-items:center;color:#1a1206;
+  background:radial-gradient(circle at 35% 28%,#f7deaa 0%,var(--acc) 42%,var(--acc2) 100%);
+  box-shadow:0 18px 50px -10px rgba(231,194,125,.55),0 0 0 1px rgba(255,255,255,.25) inset,0 -6px 16px rgba(0,0,0,.18) inset;transition:transform .15s}
+.startcirc:active{transform:scale(.96)}
+.startcirc svg{width:54px;height:54px}
+.startcirc::before,.startcirc::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:1.5px solid rgba(231,194,125,.35);animation:ring 2.4s ease-out infinite}
+.startcirc::after{animation-delay:1.2s}
+.startcirc[disabled]{opacity:.75}.startcirc[disabled]::before,.startcirc[disabled]::after{animation:none;opacity:0}
+@keyframes ring{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.35);opacity:0}}
+.startlbl{font-family:var(--round);font-weight:800;font-size:17px;letter-spacing:.04em;color:var(--fg)}
+.btn{border-radius:14px;background:rgba(255,255,255,.045);border-color:var(--line2)}
+.btn.primary{background:linear-gradient(180deg,#f0d397,var(--acc) 55%,var(--acc2));color:#1a1206;box-shadow:0 10px 28px -10px rgba(231,194,125,.6)}
+.btn[aria-pressed=true]{background:rgba(231,194,125,.13);border-color:var(--acc);color:var(--acc)}
+/* strings */
+.strings{gap:8px}
+.peg{border-radius:16px;background:rgba(255,255,255,.035);padding:12px 0 10px}
+.peg b{font-family:var(--round);font-size:22px;font-weight:800}
+.peg.active{border-color:var(--acc);background:rgba(231,194,125,.10);box-shadow:0 0 0 3px rgba(231,194,125,.10)}
+.peg.active b{color:var(--acc)}
+.peg.locked::after{background:var(--acc);border-radius:50%}
+.peg.done{background:rgba(62,240,161,.08);border-color:rgba(62,240,161,.42)}
+.peg.next{border-color:rgba(231,194,125,.45);border-style:dashed}
+.peg.next b{color:var(--fg)}
+.progress{display:flex;align-items:center;gap:10px;margin:0 2px 12px;font-size:12.5px;color:var(--mute);font-weight:600}
+.progress .bar{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.06);overflow:hidden}
+.progress .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--ok));border-radius:2px;transition:width .4s}
+.progress b{color:var(--fg);font-variant-numeric:tabular-nums}
+/* tabs */
+.tabs{background:linear-gradient(to top,rgba(7,8,10,.98) 55%,rgba(7,8,10,0))}
+.tabs .in{background:rgba(20,22,26,.78)!important;border-color:var(--line2);border-radius:22px;padding:6px}
+.tab{border-radius:16px;font-size:11px;letter-spacing:.02em}
+.tab[aria-selected=true]{background:rgba(231,194,125,.12);color:var(--acc)}
+.switch input:checked+span{background:var(--acc)}
+input[type=range]{accent-color:var(--acc)}
+.level i{background:var(--acc)}
+.step.cur{border-color:var(--acc)}.step .p i{background:var(--acc)}
+.hbar .track i{background:var(--acc)}
+.chips button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:rgba(231,194,125,.1)}
+.sheet{background:#111316}
+.meter i{width:8px;margin-left:-4px}
+.verdict .d,.step .v,.sval{font-family:var(--round)}
+body.app-native .web-only{display:none}
+@media(min-width:700px){#gauge{height:250px}}
+
+body:not(.running) .hero>:not(.overlay){visibility:hidden}
+.hero{min-height:0}
+.peg.done b,.peg.done.active b{color:var(--ok)}
+.peg.done.active{border-color:rgba(62,240,161,.6);box-shadow:0 0 0 3px rgba(62,240,161,.10)}
+.note{font-size:clamp(100px,30vw,150px)}
+#gauge{height:min(44vw,205px)}
+.actions{margin-top:10px}
+.tiphint{margin:10px 0 0;text-align:center}
+@media(max-height:760px){.note{font-size:clamp(84px,24vw,120px)}#gauge{height:min(38vw,170px)}.hero{min-height:0}}
+
+.note{font-size:clamp(92px,27vw,132px)}
+#gauge{height:min(38vw,172px);margin-top:0}
+.cents{margin-top:6px}
+.hz{margin-top:4px}
+#strobe{margin-top:4px}
+.view{gap:10px}
+.app{gap:10px}
+.progress{margin-bottom:10px}
+.card{padding:14px}
+.peg{padding:10px 0 8px}
+@media(max-height:760px){.note{font-size:clamp(76px,22vw,104px)}#gauge{height:min(32vw,140px)}}
+@media(max-height:700px){.hz{display:none}#strobe{height:18px}#gauge{height:118px}.note{font-size:78px}.cents{font-size:24px;height:30px}.hint{font-size:19px;height:26px}.progress{margin-bottom:6px}.strlabel{margin-top:0}}
+@media(prefers-reduced-motion:reduce){.startcirc::before,.startcirc::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bg1" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="48"><stop offset="0" stop-color="#f0d397"/><stop offset="1" stop-color="#c99a4b"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#121417"/><path d="M13 43a19 19 0 0 1 38 0" fill="none" stroke="#2a2d33" stroke-width="4.5" stroke-linecap="round"/><path d="M26.5 24.8a19 19 0 0 1 11 0" fill="none" stroke="#3ef0a1" stroke-width="4.5" stroke-linecap="round"/><path d="M32 43 32 21" stroke="url(#bg1)" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="43" r="4.6" fill="url(#bg1)"/></svg>
+      <span>Aco<em>·</em>Tuner</span>
+    </div>
+    <button class="chip" id="tuningChip" aria-label="チューニングと設定を開く"><span class="dot" id="micDot"></span><span id="chipText">スタンダード</span></button>
+    <button class="iconbtn" id="openSettings" aria-label="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </header>
+
+  <!-- ===== Tuner ===== -->
+  <section class="view on" id="v-tuner" role="tabpanel" aria-labelledby="t-tuner">
+    <div class="card hero" id="hero">
+      <div class="overlay" id="startOv">
+        <button class="startcirc" id="startBtn" data-start aria-label="チューニングを始める"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <div class="startlbl" id="startLbl">タップして開始</div>
+        <h2 id="ovTitle" hidden>マイクで音を聴きます</h2>
+        <p id="ovText">ギターを1本ずつ弾くだけ。音はこの端末の中だけで処理され、どこにも送られません。</p>
+        <p id="startErr" style="color:var(--bad)"></p>
+        <button class="btn" id="openSet" hidden>iPhoneの設定を開く</button>
+      </div>
+      <div class="strlabel" id="strLabel">&nbsp;</div>
+      <div class="notewrap"><svg class="chev l" id="chevL" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><div class="note" id="note">–</div><svg class="chev r" id="chevR" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></div>
+      <div class="cents" id="cents">&nbsp;</div>
+      <div class="hint" id="hint">&nbsp;</div>
+      <canvas id="gauge" aria-hidden="true"></canvas>
+      <canvas id="strobe" aria-hidden="true"></canvas>
+      <div class="hz" id="hz">&nbsp;</div>
+      <div id="sr" class="vh" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <div class="progress" aria-live="off"><span>合わせた弦</span><span class="bar"><i id="progBar"></i></span><b id="progNum">0/6</b></div>
+      <div class="strings" id="strings" role="group" aria-label="弦（タップで固定）"></div>
+      <div class="actions">
+        <button class="btn small" id="refBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg><span>基準音</span></button>
+        <button class="btn small" id="modeBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>クロマチック</span></button>
+        <button class="btn small" id="resetBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg><span>✓をリセット</span></button>
+      </div>
+      
+    </div>
+  </section>
+
+  <!-- ===== Strum ===== -->
+  <section class="view" id="v-strum" role="tabpanel" aria-labelledby="t-strum">
+    <div class="card needmic"><p>この画面もマイクを使います</p><button class="btn primary" data-start>マイクを使って開始</button></div>
+    <div class="card">
+      <div class="sec-h"><h3>全弦チェック</h3><span class="sub" id="strumAge"></span></div>
+      <div class="big-status" id="strumStatus">開放弦をジャランと鳴らして、2秒ほど伸ばしてください</div>
+      <div class="sub" id="strumNote" style="margin-top:4px"></div>
+      <div id="strumRows" style="margin-top:8px"></div>
+    </div>
+    <div class="note-box">全弦の音を同時に聴き分けるので、1本ずつより精度は落ちます。他の弦の倍音と同じ高さになる弦（標準チューニングでは2弦・1弦）は正確に分けられないため「参考」と表示します。ずれている弦を見つけたら、チューナー画面で1本ずつ仕上げてください。</div>
+  </section>
+
+  <!-- ===== Intonation ===== -->
+  <section class="view" id="v-inton" role="tabpanel" aria-labelledby="t-inton">
+    <div class="card needmic"><p>この画面もマイクを使います</p><button class="btn primary" data-start>マイクを使って開始</button></div>
+    <div class="card">
+      <div class="sec-h"><h3>オクターブ調整の確認</h3><button class="btn small ghost" id="intReset">やり直す</button></div>
+      <div class="chips" id="intStrings" role="group" aria-label="弦を選ぶ"></div>
+      <div class="steps" style="margin-top:14px">
+        <div class="step cur" id="st1"><div class="k">① ハーモニクス（12F）</div><div class="v" id="st1v">—</div><div class="p"><i id="st1p"></i></div></div>
+        <div class="step" id="st2"><div class="k">② 押さえて弾く（12F）</div><div class="v" id="st2v">—</div><div class="p"><i id="st2p"></i></div></div>
+      </div>
+      <div class="big-status" id="intStatus" style="margin-top:14px">12フレットの真上に軽く触れて、ハーモニクスを鳴らしてください</div>
+      <div class="hz" id="intLive" style="text-align:left">&nbsp;</div>
+    </div>
+    <div class="verdict" id="intVerdict" hidden>
+      <div class="sub">押さえた音 − ハーモニクス</div>
+      <div class="d" id="intDiff">0.0</div>
+      <div id="intAdvice" style="margin-top:6px;font-size:14px;line-height:1.7"></div>
+    </div>
+    <div class="note-box">音が安定すると自動で記録します。押さえた音が±3セント以内なら良好です。アコギのサドル調整は削りや交換を伴うことが多いので、大きくずれる時はリペアの目安にしてください。古い弦はずれの原因になるので、先に弦の状態も確認を。</div>
+  </section>
+
+  <!-- ===== History ===== -->
+  <section class="view" id="v-hist" role="tabpanel" aria-labelledby="t-hist">
+    <div class="card">
+      <div class="sec-h"><h3>狂いやすい弦</h3><span class="sub" id="histCount"></span></div>
+      <div id="histBars"></div>
+      <p class="sub" style="margin:10px 0 0">数値は、チューニングを始めて最初に弾いた時のずれの大きさ（±50セント以内、絶対値）の平均です。前回合わせてから次に弾くまでの狂い具合の目安になります。</p>
+    </div>
+    <div class="card">
+      <div class="sec-h"><h3>最近の記録</h3><button class="btn small ghost danger" id="histClear">記録を消す</button></div>
+      <div id="histLog"></div>
+    </div>
+  </section>
+</div>
+
+<nav class="tabs" aria-label="画面切り替え"><div class="in" role="tablist">
+  <button class="tab" role="tab" aria-selected="true" data-v="tuner" id="t-tuner" aria-controls="v-tuner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l3-6"/></svg>チューナー</button>
+  <button class="tab" role="tab" aria-selected="false" data-v="strum" id="t-strum" aria-controls="v-strum"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 4v16M9 4v16M13 4v16M17 4v16"/><path d="M3 13l18-4"/></svg>全弦</button>
+  <button class="tab" role="tab" aria-selected="false" data-v="inton" id="t-inton" aria-controls="v-inton"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h18M7 8v8M12 6v12M17 9v6"/></svg>オクターブ</button>
+  <button class="tab" role="tab" aria-selected="false" data-v="hist" id="t-hist" aria-controls="v-hist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>記録</button>
+</div></nav>
+
+<!-- ===== Settings ===== -->
+<dialog id="settings"><div class="sheet">
+  <div class="grab"></div>
+  <h2>設定 <button class="btn small ghost" id="closeSettings">閉じる</button></h2>
+  <div class="field"><div class="l" id="lbTun">チューニング</div><select id="tuningSel" aria-labelledby="lbTun"></select></div>
+  <div class="field"><div class="l">マイチューニング<small>音と弦ごとの微調整（±セント）</small></div><div class="row"><button class="btn small" id="editTuning">現在のを元に作る</button><button class="btn small danger" id="delTuning" hidden>削除</button></div></div>
+  <div class="field" style="flex-wrap:wrap"><div class="l">基準ピッチ A4<small>長押しで連続変更</small></div><div><div class="stepper"><button id="a4m" aria-label="A4を下げる">−</button><output id="a4o">440</output><button id="a4p" aria-label="A4を上げる">+</button></div><div class="presets chips"><button data-a4="432">432</button><button data-a4="440">440</button><button data-a4="442">442</button></div></div></div>
+  <div class="field"><div class="l">カポ</div><div class="stepper"><button id="capm" aria-label="カポを下げる">−</button><output id="capo">なし</output><button id="capp" aria-label="カポを上げる">+</button></div></div>
+  <div class="field"><div class="l" id="lbSound">合ったら音で知らせる</div><label class="switch"><input type="checkbox" id="soundSw" checked aria-labelledby="lbSound"><span></span></label></div>
+  <div class="field"><div class="l" id="lbVib">合ったら振動で知らせる<small id="vibInfo">iPhoneアプリ・対応端末</small></div><label class="switch"><input type="checkbox" id="vibSw" checked aria-labelledby="lbVib"><span></span></label></div>
+  <div class="field"><div class="l" id="lbGuide">次の弦を案内</div><label class="switch"><input type="checkbox" id="guideSw" checked aria-labelledby="lbGuide"><span></span></label></div>
+  <div class="field"><div class="l" id="lbWake">画面を消さない<small id="wakeInfo">チューナー使用中</small></div><label class="switch"><input type="checkbox" id="wakeSw" checked aria-labelledby="lbWake"><span></span></label></div>
+  <div class="field" style="flex-direction:column;align-items:stretch">
+    <div class="row"><div class="l" style="flex:1">感度<small id="gateInfo">開始時に自動で決めます</small></div><button class="btn small" id="recal">雑音を測り直す</button></div>
+    <div class="row" style="margin-top:10px"><span class="level"><i id="lvlBar"></i><b id="lvlGate" style="left:50%"></b></span></div>
+    <div class="row" style="margin-top:10px"><span class="sub">鈍い</span><input type="range" id="gateRange" min="30" max="80" step="1" aria-label="判定を始める音量"><span class="sub">敏感</span></div>
+  </div>
+  <p class="sub" style="text-align:center;margin:14px 0 0">Aco Tuner 1.0 ・ <a href="https://yukihamada.jp/acotuner/" target="_blank" rel="noopener" style="color:var(--acc)">プライバシーとサポート</a></p>
+  <div class="note-box web-only" style="margin-top:8px">ホーム画面に追加すると、ネットがない場所でも使えます（iPhone：共有 → ホーム画面に追加）。設定と記録はこの端末に保存されます。</div>
+</div></dialog>
+
+<dialog id="editor"><div class="sheet">
+  <div class="grab"></div>
+  <h2>マイチューニング <button class="btn small ghost" id="edCancel">やめる</button></h2>
+  <div class="field"><div class="l">名前</div><input type="text" id="edName" maxlength="24" style="width:60%"></div>
+  <div class="sub" style="margin-top:4px">微調整は −25〜+25 セント（0.5刻み）。0 で平均律どおり。</div>
+  <div id="edRows"></div>
+  <div class="row end" style="margin-top:16px"><button class="btn primary" id="edSave">保存して使う</button></div>
+</div></dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ============ data ============ */
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const BUILTIN=[
+  {id:'std',name:'スタンダード',n:[40,45,50,55,59,64]},
+  {id:'dropd',name:'ドロップD',n:[38,45,50,55,59,64]},
+  {id:'half',name:'半音下げ',n:[39,44,49,54,58,63]},
+  {id:'whole',name:'全音下げ',n:[38,43,48,53,57,62]},
+  {id:'dadgad',name:'DADGAD',n:[38,45,50,55,57,62]},
+  {id:'openg',name:'オープンG',n:[38,43,50,55,59,62]},
+  {id:'opend',name:'オープンD',n:[38,45,50,54,57,62]},
+  {id:'opene',name:'オープンE',n:[40,47,52,56,59,64]},
+  {id:'openc',name:'オープンC',n:[36,43,48,55,60,64]},
+  {id:'dropc',name:'ドロップC',n:[36,43,48,53,57,62]},
+];
+const $=id=>document.getElementById(id);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const S=Object.assign({tuning:'std',a4:440,capo:0,chrom:false,sound:true,vib:true,guide:true,wake:true,gateManual:null,custom:[]},LS.get('tuner2',{}));
+const save=()=>LS.set('tuner2',S);
+const mName=m=>NAMES[((Math.round(m)%12)+12)%12];
+const mOct=m=>Math.floor(Math.round(m)/12)-1;
+const hz=m=>S.a4*Math.pow(2,(m-69)/12);
+const toMidi=f=>69+12*Math.log2(f/S.a4);
+function tuning(){return S.custom.find(t=>t.id===S.tuning)||BUILTIN.find(t=>t.id===S.tuning)||BUILTIN[0]}
+function targets(){const t=tuning();return t.n.map((m,i)=>m+S.capo+((t.o&&t.o[i])||0)/100)}
+const notesStr=t=>t.n.map(m=>mName(m)).join(' ');
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NATIVE=!!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.native);
+const nativeSend=m=>{try{NATIVE&&window.webkit.messageHandlers.native.postMessage(m)}catch{}};
+if(NATIVE)document.documentElement.classList.add('app-native');
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const sign=v=>v>0.05?'+':v<-0.05?'−':'±';
+const fmtC=v=>sign(v)+Math.abs(v).toFixed(1);
+const col=a=>a<=1?'var(--ok)':a<=8?'var(--warn)':'var(--bad)';
+const colHex=a=>a<=1?'#3ef0a1':a<=8?'#ffbe55':'#ff6b6b';
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
+
+/* ============ pitch: McLeod Pitch Method ============ */
+const MIN_F=58,MAX_F=1500;
+let nsdf=null;
+function mpm(x,sr){
+  const N=x.length,maxTau=Math.min(N>>1,Math.ceil(sr/MIN_F)),minTau=Math.floor(sr/MAX_F),W=N-maxTau;
+  if(!nsdf||nsdf.length!==maxTau)nsdf=new Float32Array(maxTau);
+  let mean=0;for(let i=0;i<N;i++)mean+=x[i];mean/=N;
+  for(let i=0;i<N;i++)x[i]-=mean;
+  for(let t=0;t<maxTau;t++){let ac=0,m=0;for(let j=0;j<W;j++){const a=x[j],b=x[j+t];ac+=a*b;m+=a*a+b*b}nsdf[t]=m>0?2*ac/m:0}
+  const peaks=[];let t=1;
+  while(t<maxTau&&nsdf[t]>0)t++;
+  while(t<maxTau){
+    while(t<maxTau&&nsdf[t]<=0)t++;
+    let best=-1,bi=-1;while(t<maxTau&&nsdf[t]>0){if(nsdf[t]>best){best=nsdf[t];bi=t}t++}
+    if(bi>=minTau&&bi>0&&bi<maxTau-1)peaks.push(bi);
+  }
+  if(!peaks.length)return null;
+  let hi=0;for(const p of peaks)hi=Math.max(hi,nsdf[p]);
+  const p=peaks.find(p=>nsdf[p]>=0.88*hi);
+  const a=nsdf[p-1],b=nsdf[p],c=nsdf[p+1],den=a-2*b+c,sh=den?0.5*(a-c)/den:0;
+  return{f:sr/(p+sh),clarity:b-0.25*(a-c)*sh};
+}
+/* ============ polyphonic: windowed DFT search per string ============ */
+let hann=null;
+function dftMag(x,f,fs){ // |X(f)| using rotating phasor
+  const L=x.length,w=2*Math.PI*f/fs,cw=Math.cos(w),sw=Math.sin(w);
+  let c=1,s=0,re=0,im=0;
+  for(let n=0;n<L;n++){const v=x[n];re+=v*c;im+=v*s;const nc=c*cw-s*sw;s=c*sw+s*cw;c=nc;if((n&1023)===1023){const k=1/Math.hypot(c,s);c*=k;s*=k}}
+  return Math.hypot(re,im);
+}
+function dftC(x,f,fs){
+  const L=x.length,w=2*Math.PI*f/fs,cw=Math.cos(w),sw=Math.sin(w);let c=1,s=0,re=0,im=0;
+  for(let n=0;n<L;n++){const v=x[n];re+=v*c;im+=v*s;const nc=c*cw-s*sw;s=c*sw+s*cw;c=nc;if((n&1023)===1023){const k=1/Math.hypot(c,s);c*=k;s*=k}}
+  return[re,im];
+}
+function subtractTone(x,f,fs,wsum){
+  const [re,im]=dftC(x,f,fs),a=2*Math.hypot(re,im)/wsum,ph=Math.atan2(-im,re),w=2*Math.PI*f/fs;
+  for(let n=0;n<x.length;n++)x[n]-=a*hann[n]*Math.cos(w*n+ph);
+}
+function strumAnalyze(raw,sr,tg){
+  // returns [{c:cents|null, rel:bool}] per string. Strings whose every low harmonic coincides with a
+  // lower string's harmonic (e.g. 2nd/1st in standard tuning vs. the 6th's 3rd/4th) cannot be separated
+  // in a short window, so they are flagged rel:false (reference only).
+  const D=4,L=Math.floor(raw.length/D),fs=sr/D,T=L/fs,guard=2.6/T;
+  if(!hann||hann.length!==L){hann=new Float32Array(L);for(let i=0;i<L;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/(L-1))}
+  const x=new Float32Array(L);let ms=0,mean=0;
+  for(let i=0;i<L;i++){let v=0;for(let k=0;k<D;k++)v+=raw[i*D+k];x[i]=v/D;mean+=x[i]}
+  mean/=L;let wsum=0;for(let i=0;i<L;i++){const v=x[i]-mean;ms+=v*v;x[i]=v*hann[i];wsum+=hann[i]}
+  const rms=Math.sqrt(ms/L);
+  const order=tg.map((m,i)=>i).sort((a,b)=>tg[a]-tg[b]),out=tg.map(()=>({c:null,rel:true})),done=[];
+  const near=(f,g)=>Math.abs(f-g)<guard+g*0.006;
+  for(let oi=0;oi<order.length;oi++){
+    const i=order[oi],f0=hz(tg[i]);
+    let kb=1,best=-1;
+    for(let k=1;k<=3;k++){if(k*f0>fs/2-300)break;let coll=0;
+      for(const d of done)for(let h=1;h<=12;h++)if(near(h*d,k*f0))coll+=1/h;
+      for(const j of order.slice(oi+1))for(let h=1;h<=3;h++)if(near(h*hz(tg[j]),k*f0))coll+=1/h;
+      const q=(1/k)/(coll+0.04*k);if(q>best){best=q;kb=k}}
+    const score=c=>dftMag(x,kb*f0*Math.pow(2,c/1200),fs);
+    let bc=0,bs=-1;
+    for(let c=-60;c<=60;c+=2){const s=score(c);if(s>bs){bs=s;bc=c}}
+    for(let c=bc-2;c<=bc+2;c+=0.25){const s=score(c);if(s>bs){bs=s;bc=c}}
+    const sL=score(bc-0.25),sR=score(bc+0.25),den=sL-2*bs+sR;if(den<0)bc+=0.25*0.5*(sL-sR)/den;
+    const f=f0*Math.pow(2,bc/1200),amp=Math.max(2*dftMag(x,f,fs)/wsum,2*bs/wsum);
+    out[i]={c:(amp>0.1*rms&&Math.abs(bc)<58)?bc:null,rel:best>=8};
+    const rest=order.slice(oi+1);
+    for(let k=1;k<=8&&k*f<fs/2-200;k++){if(rest.some(j=>[1,2,3].some(h=>near(h*hz(tg[j]),k*f))))continue;subtractTone(x,k*f,fs,wsum)}
+    done.push(f);
+  }
+  return out;
+}
+
+/* ============ audio engine ============ */
+let ctx=null,an=null,anLong=null,buf=null,longBuf=null,sr=48000,running=false,stream=null;
+let gateDb=S.gateManual??-60,noiseDb=null,calib=null;
+let slowDb=-100,attackUntil=0,lastDb=-100,onsetAt=0,muteOnsetUntil=0;
+let loopId=0,lastAna=0,dbRing=[],lostTimer=0,deadSince=0;
+function ensureCtx(){ // must run synchronously inside the tap handler (iOS)
+  if(!ctx||ctx.state==='closed'){ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.onstatechange=onCtxState}
+  ctx.resume&&ctx.resume().catch(()=>{});
+}
+function onCtxState(){
+  if(!running||!ctx)return;
+  if(ctx.state!=='running'){clearTimeout(lostTimer);lostTimer=setTimeout(()=>{if(running&&ctx.state!=='running'&&document.visibilityState==='visible')ctx.resume().then(()=>{if(ctx.state!=='running')audioLost()}).catch(audioLost)},600)}
+}
+function audioLost(){
+  if(!running)return;running=false;loopId++;
+  document.body.classList.remove('running');$('micDot').classList.remove('on');
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const ov=$('startOv');ov.hidden=false;$('ovTitle').textContent='マイクが止まりました';wasRunning=true;
+  $('ovText').textContent='電話や他のアプリでマイクが中断されました。タップすると再開します。';
+  $('startBtn').disabled=false;$('startLbl').textContent='タップして再開';$('ovTitle').hidden=false;
+  if(view!=='tuner')document.querySelector('.tab[data-v=tuner]').click();
+  if(NATIVE){let n=0;const retry=()=>{if(running||n++>=3)return;if(document.visibilityState==='visible')startFlow().then(()=>{if(!running)setTimeout(retry,800)});else setTimeout(retry,800)};setTimeout(retry,600)}
+}
+async function startAudio(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  stream.getAudioTracks().forEach(t=>{t.onended=audioLost;t.onmute=()=>{setTimeout(()=>{if(t.muted&&running)audioLost()},1500)}});
+  if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('音声の準備がタイムアウトしました。もう一度押してください')),3000))]);
+  sr=ctx.sampleRate;
+  const src=ctx.createMediaStreamSource(stream);
+  const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=52;hp.Q.value=.7;
+  const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1500;lp.Q.value=.7;
+  an=ctx.createAnalyser();an.fftSize=sr>50000?8192:4096;an.smoothingTimeConstant=0;
+  anLong=ctx.createAnalyser();anLong.fftSize=32768;
+  src.connect(hp);hp.connect(lp);lp.connect(an);lp.connect(anLong);
+  buf=new Float32Array(an.fftSize);longBuf=new Float32Array(anLong.fftSize);
+  running=true;wasRunning=true;if(!S.tipLock){S.tipLock=1;save();setTimeout(()=>toast('弦ボタンをタップするとその弦に固定できます'),1800)}$('micDot').classList.add('on');$('openSet').hidden=true;document.body.classList.add('running');
+  startCalibration();
+  requestWake();
+  const id=++loopId;requestAnimationFrame(()=>tick(id));
+}
+function startCalibration(){calib={until:performance.now()+1000,vals:[]};$('hint').textContent='周りの雑音を測っています…';$('hint').style.color='var(--mute)'}
+function finishCalibration(){
+  const v=calib.vals.sort((a,b)=>a-b);calib=null;
+  noiseDb=v.length?v[Math.floor(v.length*0.9)]:-70;
+  if(S.gateManual==null)gateDb=Math.min(-38,Math.max(-72,noiseDb+9));
+  updateGateUI();
+}
+function updateGateUI(){
+  $('gateRange').value=-gateDb;
+  $('gateInfo').textContent=(S.gateManual==null?'自動':'手動')+`：${Math.round(gateDb)}dB〜`+(noiseDb!=null?` ・雑音 ${Math.round(noiseDb)}dB`:'');
+  $('lvlGate').style.left=Math.max(0,Math.min(100,(gateDb+90)/80*100))+'%';
+}
+function dbOf(a,from){let s=0;for(let i=from;i<a.length;i++)s+=a[i]*a[i];return 10*Math.log10(s/(a.length-from)+1e-12)}
+
+/* smoothing tracker */
+// time-based (not frame-based) so behaviour is identical at 30/60/120 fps
+function Tracker(){return{h:[],v:null,last:0,since:0}}
+const med=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+function resetT(T){T.h=[];T.v=null;T.since=0}
+function feed(T,f,now){
+  if(T.v&&Math.abs(1200*Math.log2(f/T.v))>45)resetT(T);
+  if(!T.h.length&&!T.since)T.since=now;
+  T.h.push([now,f]);while(now-T.h[0][0]>140)T.h.shift();
+  const m=med(T.h.map(x=>x[1])),dt=T.last?Math.min(200,now-T.last):33;
+  T.v=T.v&&T.h.length>1?T.v+(m-T.v)*(1-Math.exp(-dt/70)):m;T.last=now;
+  return T.v;
+}
+const TT=Tracker(),TI=Tracker();
+
+let view='tuner';
+function tick(id){
+  if(!running||id!==loopId)return;
+  requestAnimationFrame(()=>tick(id));
+  const now=performance.now();
+  if(now-lastAna<30)return; // ~33 analyses/s is plenty and saves battery
+  lastAna=now;
+  an.getFloatTimeDomainData(buf);
+  const shortDb=dbOf(buf,buf.length-1024);
+  lastDb=shortDb;
+  // a live mic is never perfectly silent: 3 s of digital silence means the input was cut off
+  if(shortDb<-110){if(!deadSince)deadSince=now;else if(now-deadSince>3000){audioLost();return}}else deadSince=0;
+  $('lvlBar').style.width=Math.max(0,Math.min(100,(shortDb+90)/80*100))+'%';
+  if(calib){if(refOsc){calib.until+=30;return}calib.vals.push(shortDb);if(now>calib.until)finishCalibration();return}
+  if(refOsc){$('hint').textContent='基準音を再生中 — 耳で合わせてください';$('hint').style.color='var(--acc)';$('hint').dataset.idle='';return}
+  // onset (incl. re-plucking a ringing string) → ignore the sharp attack
+  dbRing.push([now,shortDb]);while(now-dbRing[0][0]>120)dbRing.shift();
+  let minRecent=1e9;for(const [t,d] of dbRing)if(now-t>=25&&d<minRecent)minRecent=d;
+  if(shortDb>gateDb&&now>muteOnsetUntil&&now-onsetAt>150&&(shortDb>slowDb+7||shortDb>minRecent+5)){
+    onsetAt=now;attackUntil=now+130+(buf.length/sr*1000)*0.55;resetT(TT);resetT(TI);cHist=[];
+  }
+  slowDb=slowDb+(shortDb-slowDb)*(shortDb>slowDb?0.18:0.06);
+  const voiced=dbOf(buf,0)>gateDb-3;
+  let r=null;
+  if(voiced&&now>attackUntil&&(view==='tuner'||view==='inton')){r=mpm(buf,sr);if(r&&r.clarity<0.82)r=null}
+  if(view==='tuner'){
+    if(r)tunerUpdate(feed(TT,r.f,now),now);
+    else if(now-TT.last>900&&now>attackUntil)tunerIdle();
+  }else if(view==='inton'){
+    if(r)intonUpdate(feed(TI,r.f,now),now);else if(now-TI.last>700)intonIdle();
+  }else if(view==='strum'){
+    strumTick(now);
+  }
+}
+
+/* ============ tuner view ============ */
+let locked=-1,active=-1,done=new Set(),curC=null,lastC=null,okSince=0,session=null,cHist=[],srAt=0,srMsg='';
+function newSession(){session={ts:Date.now(),t:tuning().name,capo:S.capo,v:[null,null,null,null,null,null]}}
+newSession();
+function buildPegs(){
+  const tg=targets(),el=$('strings');el.innerHTML='';
+  tg.forEach((m,i)=>{
+    const b=document.createElement('button');b.className='peg';b.dataset.i=i;
+    b.setAttribute('aria-label',`${6-i}弦 ${mName(m)}`);
+    b.innerHTML=`<b>${mName(m)}</b><small>${6-i}弦</small><div class="mini"><i></i></div>`;
+    b.onclick=()=>{locked=locked===i?-1:i;if(locked>=0&&S.chrom){S.chrom=false;save();syncMode()}paintPegs();toast(locked>=0?`${6-i}弦に固定`:'自動判定に戻しました')};
+    el.appendChild(b);
+  });
+  paintPegs();
+}
+function nextString(){if(!S.guide)return -1;for(let i=0;i<6;i++)if(!done.has(i))return i;return -1}
+function paintPegs(){
+  {const n=done.size;$('progBar').style.width=(n/6*100)+'%';$('progNum').textContent=n+'/6'}
+  const nx=nextString();
+  [...$('strings').children].forEach((d,i)=>{
+    d.classList.toggle('active',i===active);d.classList.toggle('locked',i===locked);
+    d.classList.toggle('done',done.has(i));d.classList.toggle('next',i===nx&&i!==active&&active<0);
+    d.setAttribute('aria-pressed',i===locked);d.setAttribute('aria-label',`${6-i}弦 ${mName(targets()[i])}${done.has(i)?' 合わせ済み':''}${i===locked?' 固定中':''}`);
+  });
+}
+function setPegMini(i,c){const p=$('strings').children[i];if(!p)return;const e=p.querySelector('.mini i');const v=Math.max(-30,Math.min(30,c));e.style.left=`calc(${50+v/30*46}% - 1.5px)`;e.style.background=colHex(Math.abs(c))}
+function tunerUpdate(f,now){
+  let midi=toMidi(f);const tg=targets();let target,idx=-1;
+  if(S.chrom&&locked<0){target=Math.round(midi)}
+  else{
+    // also consider octave errors (weak fundamental on phone mics → detector hears the 2nd harmonic)
+    let bd=1e9,fold=0;
+    const pref=active>=0?active:nextString();
+    tg.forEach((m,i)=>{if(locked>=0&&i!==locked)return;for(const o of [0,-12,12]){
+      const raw=Math.abs(midi+o-m);
+      // octave errors: same-name strings an octave apart (D2/D3 in Drop D, DADGAD…) → prefer the string being tuned
+      const d=raw+(o?(i===pref&&raw<0.5?-0.1:0.6):0);if(d<bd){bd=d;idx=i;fold=o}}});
+    if(bd<0)bd=0;
+    target=tg[idx];
+    if(!S.chrom&&locked<0&&bd>3.5){target=Math.round(midi);idx=-1;fold=0} // far from any string: show chromatic
+    midi+=fold;
+  }
+  if(idx!==active){active=idx;paintPegs();okSince=0;cHist=[]}
+  const c=(midi-target)*100;curC=c;lastC=c;const a=Math.abs(c);$('hint').dataset.idle='';
+  $('note').innerHTML=`${mName(target)}<sub>${mOct(target)}</sub>`;$('note').style.color=a<=1?'var(--ok)':a<=8?'var(--warn)':'var(--fg)';
+  $('chevL').setAttribute('class','chev l'+(c<-1?' lit':'')+(c<-8?' far':''));$('chevR').setAttribute('class','chev r'+(c>1?' lit':'')+(c>8?' far':''));
+  $('strLabel').textContent=idx>=0?`${6-idx}弦`+(tuning().o&&tuning().o[idx]?`（${fmtC(tuning().o[idx])}c 調整）`:''):'クロマチック';
+  $('cents').innerHTML=`${fmtC(c)}<span class="u">セント</span>`;$('cents').style.color=col(a);
+  $('hz').textContent=`${(hz(midi)).toFixed(2)} Hz → 目標 ${hz(target).toFixed(2)} Hz`;
+  const hero=$('hero');hero.classList.toggle('ok',a<=1);hero.classList.toggle('near',a>1&&a<=8);
+  if(idx>=0){
+    setPegMini(idx,c);
+    if(session.v[idx]==null&&TT.since&&now-TT.since>=250&&a<=50){session.v[idx]=Math.round(c*10)/10;saveSession()}
+  }
+  // ✓ = median of the last 0.6 s within ±1 cent (one noisy frame does not reset it)
+  cHist.push([now,c]);while(now-cHist[0][0]>600)cHist.shift();
+  const span=now-cHist[0][0],mc=med(cHist.map(x=>x[1]));
+  let msg;
+  if(Math.abs(mc)<=1&&a<=2){
+    if(span>=550){msg='ぴったり';if(idx>=0&&!done.has(idx)){done.add(idx);onDone(idx)}}
+    else msg='そのまま…';
+  }else{msg=a>50?(c<0?'かなり低い ↑ 締める':'かなり高い ↓ 緩める'):(c<0?'低い ↑ 締める':'高い ↓ 緩める')}
+  $('hint').textContent=msg;$('hint').style.color=Math.abs(mc)<=1&&a<=2?'var(--ok)':col(Math.max(a,1.01));
+  const sm=`${idx>=0?(6-idx)+'弦 ':''}${mName(target).replace('♯','シャープ')} ${c<0?'マイナス':'プラス'}${Math.abs(c).toFixed(0)}セント ${msg.replace(/[↑↓]/g,'').replace('締める','締めてください').replace('緩める','緩めてください')}`;
+  if(now-srAt>1500&&sm!==srMsg){$('sr').textContent=sm;srMsg=sm;srAt=now}
+}
+function tunerIdle(){
+  if(curC===null&&$('hint').dataset.idle==='1')return;
+  curC=null;okSince=0;cHist=[];
+  $('hero').classList.remove('ok','near');$('note').style.color='var(--dim)';$('chevL').setAttribute('class','chev l');$('chevR').setAttribute('class','chev r');
+  $('cents').innerHTML=lastC==null?'&nbsp;':`<span style="font-size:15px;font-weight:600;color:var(--dim)">前回 ${fmtC(lastC)} セント</span>`;$('cents').style.color='var(--dim)';
+  $('hz').innerHTML='&nbsp;';$('strLabel').innerHTML='&nbsp;';
+  if(active!==-1){active=-1;paintPegs()}
+  const nx=nextString(),tg=targets();
+  if(S.guide&&done.size===6){$('hint').textContent='全弦そろいました';$('hint').style.color='var(--ok)'}
+  else if(nx>=0&&!S.chrom){$('hint').textContent=`次は ${6-nx}弦（${mName(tg[nx])}）を弾いてください`;$('hint').style.color='var(--mute)'}
+  else{$('hint').textContent='弦を1本弾いてください';$('hint').style.color='var(--mute)'}
+  $('hint').dataset.idle='1';
+}
+function onDone(i){
+  paintPegs();
+  if(S.sound)chime(done.size===6);
+  if(S.vib){if(navigator.vibrate)navigator.vibrate(done.size===6?[30,60,30]:25);nativeSend(done.size===6?'hapticAll':'haptic')}
+}
+function saveSession(){
+  const h=LS.get('tunerHist',[]);
+  if(h.length&&h[0].ts===session.ts)h[0]=session;else h.unshift(session);
+  LS.set('tunerHist',h.slice(0,60));
+}
+function chime(all){
+  if(!ctx)return;const t=ctx.currentTime;muteOnsetUntil=performance.now()+(all?600:400);
+  const notes=all?[1568,2093,2637]:[2093];
+  notes.forEach((f,k)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=f;
+    const st=t+k*0.09;g.gain.setValueAtTime(0,st);g.gain.linearRampToValueAtTime(0.09,st+0.008);g.gain.exponentialRampToValueAtTime(0.0001,st+0.22);
+    o.connect(g);g.connect(ctx.destination);o.start(st);o.stop(st+0.25)});
+}
+/* reference tone */
+let refOsc=null,refGain=null;
+function stopRef(){if(refOsc){const t=ctx.currentTime;refGain.gain.setTargetAtTime(0,t,0.03);refOsc.stop(t+0.15);refOsc=null;const n=performance.now();attackUntil=n+350;muteOnsetUntil=n+350;resetT(TT);cHist=[];$('hint').dataset.idle=''}$('refBtn').setAttribute('aria-pressed','false');$('refBtn').querySelector('span').textContent='基準音'}
+$('refBtn').onclick=()=>{
+  ensureCtx();
+  if(refOsc){stopRef();return}
+  const tg=targets(),i=locked>=0?locked:active>=0?active:(nextString()>=0?nextString():0),f=hz(tg[i]);
+  const o=ctx.createOscillator(),g=ctx.createGain(),lpf=ctx.createBiquadFilter();
+  o.type='sawtooth';o.frequency.value=f;lpf.type='lowpass';lpf.frequency.value=f*3;
+  g.gain.setValueAtTime(0,ctx.currentTime);g.gain.linearRampToValueAtTime(0.18,ctx.currentTime+0.04);
+  o.connect(lpf);lpf.connect(g);g.connect(ctx.destination);o.start();refOsc=o;refGain=g;
+  $('refBtn').setAttribute('aria-pressed','true');$('refBtn').querySelector('span').textContent=`停止 ${mName(tg[i])}`;
+};
+function syncMode(){$('modeBtn').setAttribute('aria-pressed',S.chrom)}
+$('modeBtn').onclick=()=>{S.chrom=!S.chrom;if(S.chrom)locked=-1;save();syncMode();paintPegs();toast(S.chrom?'クロマチック：どの音でも最寄りの音名に':'弦モード：チューニングの弦に合わせます')};
+$('resetBtn').onclick=()=>{done.clear();newSession();[...$('strings').children].forEach(p=>p.querySelector('.mini i').style.background='transparent');paintPegs();$('hint').dataset.idle='';tunerIdle();toast('リセットしました')};
+
+/* ============ drawing ============ */
+const G=$('gauge'),gc=G.getContext('2d'),ST=$('strobe'),sc=ST.getContext('2d');
+function fit(c){const r=c.getBoundingClientRect(),d=Math.min(3,devicePixelRatio||1),w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}return d}
+let shown=0,phase=0,lastT=performance.now();
+let drewIdle=false;
+addEventListener('resize',()=>{drewIdle=false});
+const FLAT_LBL='♭ 低い',SHARP_LBL='高い ♯',STROBE_LBL='ストロボ — 合うと止まります',STROBE_RM='ストロボ（動きを減らす設定のため停止）';
+function draw(){
+  const now=performance.now(),dt=Math.min(.1,(now-lastT)/1000);lastT=now;
+  const idleStill=!running||curC==null&&Math.abs(shown)<0.05;
+  if(view==='tuner'&&!(idleStill&&drewIdle)){
+    drewIdle=idleStill;
+    const tgt=curC==null?0:Math.max(-50,Math.min(50,curC));
+    shown=RM.matches?tgt:shown+(tgt-shown)*Math.min(1,dt*12);
+    const d=fit(G),W=G.width,H=G.height,R=Math.min(W*0.36,H*0.80),cx=W/2,cy=H*0.94+R*0.18;
+    gc.clearRect(0,0,W,H);
+    // expanded centre: ±1 cent ≈ 10°, ±10 ≈ 34°, ±50 ≈ 76°
+    const A=c=>{const u=Math.sign(c)*Math.sqrt(Math.min(50,Math.abs(c))/50);return -Math.PI/2+u*Math.PI*0.42};
+    const P=(c,r)=>[cx+Math.cos(A(c))*r,cy+Math.sin(A(c))*r];
+    const act=curC==null?null:Math.abs(curC);
+    gc.lineCap='round';
+    // zone track
+    const seg=(c0,c1,col,w)=>{gc.strokeStyle=col;gc.lineWidth=w*d;gc.beginPath();gc.arc(cx,cy,R,A(c0),A(c1));gc.stroke()};
+    seg(-50,50,'#17191d',12);
+    seg(-50,-8.6,'rgba(255,107,107,.22)',4);seg(8.6,50,'rgba(255,107,107,.22)',4);
+    seg(-8,-1.6,'rgba(255,190,85,.30)',4);seg(1.6,8,'rgba(255,190,85,.30)',4);
+    seg(-1,1,act!=null&&act<=1?'#3ef0a1':'rgba(62,240,161,.5)',act!=null&&act<=1?10:6);
+    // ticks outside the ring
+    const T=[-50,-40,-30,-20,-10,-5,-4,-3,-2,-1,0,1,2,3,4,5,10,20,30,40,50];
+    gc.lineCap='round';
+    for(const c of T){
+      const maj=c===0||Math.abs(c)===5||Math.abs(c)===10||Math.abs(c)===50,l=(c===0?14:maj?9:5)*d,[x0,y0]=P(c,R+9*d),[x1,y1]=P(c,R+9*d+l);
+      gc.strokeStyle=c===0?'#3ef0a1':maj?'#8a8f97':'#34373d';gc.lineWidth=(c===0?2.5:maj?1.6:1.1)*d;
+      gc.beginPath();gc.moveTo(x0,y0);gc.lineTo(x1,y1);gc.stroke();
+    }
+    gc.fillStyle='#7d828a';gc.font=`700 ${11*d}px ui-rounded,-apple-system,sans-serif`;gc.textAlign='center';gc.textBaseline='middle';
+    for(const c of [-50,-10,-5,5,10,50]){const [x,y]=P(c,R+33*d);gc.fillText(Math.abs(c),x,y)}
+    gc.font=`600 ${12*d}px -apple-system,sans-serif`;gc.fillStyle='#8b95a5';
+    // pointer: a glowing bead riding the ring + a fine needle
+    if(curC!=null){
+      const cc=colHex(Math.abs(curC)),ok=Math.abs(curC)<=1,[bx,by]=P(shown,R),[nx,ny]=P(shown,R*0.30);
+      const g=gc.createLinearGradient(nx,ny,bx,by);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,cc);
+      gc.strokeStyle=g;gc.lineWidth=2*d;gc.beginPath();gc.moveTo(nx,ny);gc.lineTo(bx,by);gc.stroke();
+      gc.shadowColor=cc;gc.shadowBlur=(ok&&!RM.matches?26:12)*d;gc.fillStyle=cc;gc.beginPath();gc.arc(bx,by,(ok?9:7.5)*d,0,Math.PI*2);gc.fill();
+      gc.shadowBlur=0;gc.fillStyle='#07080a';gc.beginPath();gc.arc(bx,by,(ok?3.5:3)*d,0,Math.PI*2);gc.fill();
+    }else{const [bx,by]=P(0,R);gc.fillStyle='#2a2d33';gc.beginPath();gc.arc(bx,by,6*d,0,Math.PI*2);gc.fill()}
+    // strobe: one row of fine bars, edges faded
+    fit(ST);const SW=ST.width,SH=ST.height;sc.clearRect(0,0,SW,SH);
+    if(curC!=null&&!RM.matches){
+      phase+=Math.max(-40,Math.min(40,curC))*dt*SW*0.004;
+      const cc=colHex(Math.abs(curC)),per=SW/16,ph=((phase%per)+per)%per;
+      sc.fillStyle=cc;sc.globalAlpha=Math.abs(curC)<=1?0.95:0.75;
+      for(let x=-per+ph;x<SW;x+=per){sc.beginPath();sc.roundRect?sc.roundRect(x,SH*0.22,per*0.42,SH*0.56,SH*0.28):sc.rect(x,SH*0.22,per*0.42,SH*0.56);sc.fill()}
+      sc.globalAlpha=1;sc.globalCompositeOperation='destination-in';
+      const fg=sc.createLinearGradient(0,0,SW,0);fg.addColorStop(0,'rgba(0,0,0,0)');fg.addColorStop(.18,'#000');fg.addColorStop(.82,'#000');fg.addColorStop(1,'rgba(0,0,0,0)');
+      sc.fillStyle=fg;sc.fillRect(0,0,SW,SH);sc.globalCompositeOperation='source-over';
+    }else{const d2=Math.min(3,devicePixelRatio||1);sc.fillStyle='#868b93';sc.font=`500 ${11.5*d2}px -apple-system,sans-serif`;sc.textAlign='center';sc.textBaseline='middle';
+      sc.fillText(RM.matches?STROBE_RM:STROBE_LBL,SW/2,SH/2)}
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+/* ============ strum view ============ */
+let lastStrum=0,strumRes=null,strumAt=0;
+function buildStrum(){
+  const tg=targets();
+  $('strumRows').innerHTML=tg.map((m,i)=>`<div class="srow"><div class="lab"><b>${mName(m)}</b><small>${6-i}弦</small></div><div class="meter"><i id="sm${i}"></i></div><div class="sval" id="sv${i}">—</div></div>`).join('');
+}
+function strumTick(now){
+  if(now-lastStrum<380)return;
+  const since=now-onsetAt;
+  if(dbOf(buf,0)<gateDb+3||since<420){
+    if(strumAt){const s=Math.round((Date.now()-strumAt)/1000);$('strumAge').textContent=s<2?'いま':`${s}秒前`}
+    if(!strumRes)$('strumStatus').textContent='開放弦をジャランと鳴らして、2秒ほど伸ばしてください';
+    return;
+  }
+  lastStrum=now;
+  anLong.getFloatTimeDomainData(longBuf);
+  const L=Math.floor(Math.min(longBuf.length,sr*Math.min(0.7,(since-150)/1000)));
+  const res=strumAnalyze(longBuf.subarray(longBuf.length-L),sr,targets());
+  if(res.filter(v=>v.c!=null).length<3)return;
+  if(strumRes&&Date.now()-strumAt<3000)res.forEach((r,i)=>{if(r.c==null)res[i]=strumRes[i]});
+  strumRes=res;strumAt=Date.now();
+  let worst=-1,wv=0,relN=0,relOk=0;const refs=[];
+  res.forEach((r,i)=>{
+    const c=r.c,m=$('sm'+i),v=$('sv'+i),row=m.closest('.srow');
+    row.classList.toggle('ref',!r.rel);
+    if(!r.rel)refs.push(6-i);
+    if(c==null){m.style.left='50%';m.style.background='var(--dim)';v.textContent='—';v.style.color='var(--mute)';return}
+    m.style.left=`${50+Math.max(-25,Math.min(25,c))/25*47}%`;m.style.background=r.rel?colHex(Math.abs(c)):'#7a8494';
+    v.innerHTML=r.rel?fmtC(c):`<small>参考</small> ${fmtC(c)}`;v.style.color=r.rel?col(Math.abs(c)):'var(--mute)';
+    if(r.rel){relN++;if(Math.abs(c)<=3)relOk++;if(Math.abs(c)>wv){wv=Math.abs(c);worst=i}}
+  });
+  const tg=targets(),relTotal=res.filter(r=>r.rel).length;
+  $('strumNote').textContent=refs.length?`${refs.join('・')}弦は他の弦の倍音と重なるため参考値です。チューナー画面で確認してください。`:'';const tail='';
+  if(relN<relTotal)$('strumStatus').textContent='聴き取れない弦があります。もう一度、全弦をしっかり鳴らしてください';
+  else $('strumStatus').textContent=(wv<=3?`測れる弦はほぼ合っています`:`いちばんずれているのは ${6-worst}弦（${mName(tg[worst])}）`)+tail;
+  $('strumStatus').style.color=relN===relTotal&&wv<=3?'var(--ok)':'var(--fg)';
+  $('strumAge').textContent='いま';
+}
+
+/* ============ intonation view ============ */
+let intStr=0,intStep=1,intVals=[null,null],intBuf=[],intCapAt=0;
+function buildIntChips(){
+  const tg=targets();
+  $('intStrings').innerHTML=tg.map((m,i)=>`<button data-i="${i}" aria-pressed="${i===intStr}">${6-i}弦 ${mName(m)}</button>`).join('');
+  [...$('intStrings').children].forEach(b=>b.onclick=()=>{intStr=+b.dataset.i;resetInton();buildIntChips()});
+}
+function resetInton(){intCapAt=0;intStep=1;intVals=[null,null];intBuf=[];paintInton();$('intVerdict').hidden=true}
+function paintInton(){
+  $('st1').className='step'+(intStep===1?' cur':'')+(intVals[0]!=null?' got':'');
+  $('st2').className='step'+(intStep===2?' cur':'')+(intVals[1]!=null?' got':'');
+  $('st1v').textContent=intVals[0]==null?'—':fmtC(intVals[0])+'c';
+  $('st2v').textContent=intVals[1]==null?'—':fmtC(intVals[1])+'c';
+  const prog=intBuf.length?Math.min(100,(intBuf[intBuf.length-1][0]-intBuf[0][0])/7):0;
+  $('st1p').style.width=intStep===1?prog+'%':(intVals[0]!=null?'100%':'0');
+  $('st2p').style.width=intStep===2?prog+'%':(intVals[1]!=null?'100%':'0');
+  $('intStatus').textContent=intStep===1?'12フレットの真上に軽く触れて、ハーモニクスを鳴らしてください':intStep===2?'次に、12フレットを普通に押さえて弾いてください':'測定完了';
+  $('intStatus').style.color=intStep===3?'var(--ok)':'var(--fg)';
+}
+function intonUpdate(f,now){
+  if(intStep>2)return;
+  if(intStep===2&&onsetAt<intCapAt){$('intLive').textContent='押さえた音を弾いてください（新しく弾き直すと測ります）';return}
+  const tgt=targets()[intStr]+12,c=(toMidi(f)-tgt)*100;
+  if(Math.abs(c)>80){$('intLive').textContent=`${f.toFixed(1)} Hz — ${6-intStr}弦の12フレットの音（${mName(tgt)}${mOct(tgt)}）ではないようです`;intBuf=[];paintInton();return}
+  $('intLive').textContent=`${f.toFixed(2)} Hz（${mName(tgt)}${mOct(tgt)} から ${fmtC(c)} セント）`;
+  intBuf.push([now,c]);while(now-intBuf[0][0]>750)intBuf.shift();
+  const span=now-intBuf[0][0];
+  if(span>=700&&intBuf.length>=12){
+    const v=intBuf.map(x=>x[1]),m=v.reduce((a,b)=>a+b,0)/v.length;
+    const sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)*(b-m),0)/v.length);
+    if(sd<0.8){
+      intVals[intStep-1]=Math.round(m*10)/10;intBuf=[];intCapAt=now;
+      if(S.sound)chime(false);attackUntil=now+400;
+      intStep++;if(intStep===3)showVerdict();
+    }else intBuf=intBuf.slice(-Math.ceil(intBuf.length/2));
+  }
+  paintInton();
+}
+function intonIdle(){if(intBuf.length){intBuf=[];paintInton()}}
+function showVerdict(){
+  const d=intVals[1]-intVals[0],a=Math.abs(d);
+  $('intVerdict').hidden=false;$('intDiff').textContent=fmtC(d)+' セント';$('intDiff').style.color=a<=3?'var(--ok)':a<=8?'var(--warn)':'var(--bad)';
+  $('intAdvice').innerHTML=a<=3?'良好です。この弦のオクターブは合っています。'
+    :d>0?'押さえた音が<b>高め</b>です。弦長が短い状態なので、サドルの弦が当たる位置をボディエンド側へ（後ろへ）動かす調整になります。弦高が高すぎる・押さえ方が強い場合も高めに出ます。'
+    :'押さえた音が<b>低め</b>です。弦長が長い状態なので、サドルの弦が当たる位置をネック側へ（前へ）動かす調整になります。';
+}
+$('intReset').onclick=resetInton;
+
+/* ============ history view ============ */
+function renderHist(){
+  const h=LS.get('tunerHist',[]).filter(s=>s.v.some(v=>v!=null));
+  $('histCount').textContent=h.length?`${h.length}回分`:'';
+  if(!h.length){$('histBars').innerHTML='<div class="empty">まだ記録がありません。<br>チューナーで弦を弾くと、最初のずれが自動で記録されます。</div>';$('histLog').innerHTML='';return}
+  const avg=[0,1,2,3,4,5].map(i=>{const v=h.map(s=>s.v[i]).filter(v=>v!=null&&Math.abs(v)<=50);return v.length?v.reduce((a,b)=>a+Math.abs(b),0)/v.length:null});
+  const mx=Math.max(5,...avg.filter(v=>v!=null));const worst=avg.indexOf(Math.max(...avg.map(v=>v??-1)));
+  const tg=BUILTIN[0].n;
+  $('histBars').innerHTML=avg.map((v,i)=>`<div class="hbar${i===worst&&h.length>1?' worst':''}"><div><b>${6-i}弦</b></div><div class="track"><i style="width:${v==null?0:Math.max(3,v/mx*100)}%"></i></div><div class="num">${v==null?'—':v.toFixed(1)+'c'}</div></div>`).join('');
+  const rows=h.slice(0,12).map(s=>{const d=new Date(s.ts);const ds=`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    return `<tr><td>${ds}</td>${s.v.map(v=>`<td style="color:${v==null?'var(--dim)':col(Math.abs(v))}">${v==null?'—':fmtC(v)}</td>`).join('')}</tr>`}).join('');
+  $('histLog').innerHTML=`<table class="log"><thead><tr><th>日時</th>${[6,5,4,3,2,1].map(n=>`<th>${n}弦</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+$('histClear').onclick=()=>{if(confirm('記録をすべて消しますか？')){LS.set('tunerHist',[]);newSession();renderHist();toast('記録を消しました')}};
+
+/* ============ tabs ============ */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  view=t.dataset.v;
+  document.querySelectorAll('.tab').forEach(x=>{x.setAttribute('aria-selected',x===t);x.tabIndex=x===t?0:-1});
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
+  if(view!=='tuner'&&refOsc)stopRef();
+  if(view==='hist')renderHist();
+  if(view==='strum')buildStrum(),strumRes=null,$('strumAge').textContent='';
+  if(view==='inton')buildIntChips(),paintInton();
+  t.focus({preventScroll:true});window.scrollTo({top:0});
+});
+document.querySelector('[role=tablist]').addEventListener('keydown',e=>{
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  const ts=[...document.querySelectorAll('.tab')],i=ts.findIndex(x=>x.getAttribute('aria-selected')==='true');
+  ts[(i+(e.key==='ArrowRight'?1:ts.length-1))%ts.length].click();e.preventDefault();
+});
+
+/* ============ settings ============ */
+function fillTuningSel(){
+  const s=$('tuningSel');s.innerHTML='';
+  const g1=document.createElement('optgroup');g1.label='定番';
+  BUILTIN.forEach(t=>{const o=new Option(`${t.name} · ${notesStr(t).replace(/ /g,'')}`,t.id);g1.appendChild(o)});s.appendChild(g1);
+  if(S.custom.length){const g2=document.createElement('optgroup');g2.label='マイチューニング';S.custom.forEach(t=>g2.appendChild(new Option(`${t.name} · ${notesStr(t).replace(/ /g,'')}`,t.id)));s.appendChild(g2)}
+  s.value=tuning().id;$('delTuning').hidden=!S.custom.some(t=>t.id===S.tuning);
+}
+function refreshAll(){
+  const t=tuning();
+  $('chipText').innerHTML=`${esc(t.name)} <small>${S.a4!==440?'A'+S.a4+' ':''}${S.capo?'カポ'+S.capo:''}</small>`;
+  $('a4o').textContent=S.a4;paintA4&&paintA4();$('capo').textContent=S.capo?S.capo+'フレット':'なし';
+  done.clear();locked=-1;active=-1;newSession();buildPegs();if(view==='strum')buildStrum();if(view==='inton')buildIntChips(),resetInton();
+  $('hint').dataset.idle='';if(running)tunerIdle();
+}
+$('tuningSel').onchange=e=>{S.tuning=e.target.value;save();fillTuningSel();refreshAll()};
+const step=(k,d,lo,hi)=>()=>{S[k]=Math.max(lo,Math.min(hi,Math.round((S[k]+d)*10)/10));save();refreshAll()};
+function holdRepeat(btn,fn){let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2)};
+  btn.addEventListener('pointerdown',e=>{e.preventDefault();fn();t1=setTimeout(()=>t2=setInterval(fn,90),420)});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>btn.addEventListener(ev,stop));
+  btn.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}});}
+holdRepeat($('a4m'),step('a4',-1,415,466));holdRepeat($('a4p'),step('a4',1,415,466));
+holdRepeat($('capm'),step('capo',-1,0,9));holdRepeat($('capp'),step('capo',1,0,9));
+document.querySelectorAll('[data-a4]').forEach(b=>b.onclick=()=>{S.a4=+b.dataset.a4;save();refreshAll();paintA4()});
+function paintA4(){document.querySelectorAll('[data-a4]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.a4===S.a4))}
+$('vibSw').checked=S.vib;$('vibSw').onchange=e=>{S.vib=e.target.checked;save()};
+if(!NATIVE&&!navigator.vibrate){$('vibInfo').textContent='この端末・ブラウザでは使えません';$('vibSw').disabled=true}
+$('soundSw').checked=S.sound;$('soundSw').onchange=e=>{S.sound=e.target.checked;save();if(S.sound){ensureCtx();chime(false)}};
+$('guideSw').checked=S.guide;$('guideSw').onchange=e=>{S.guide=e.target.checked;save();paintPegs();$('hint').dataset.idle='';if(running)tunerIdle()};
+$('wakeSw').checked=S.wake;$('wakeSw').onchange=e=>{S.wake=e.target.checked;save();S.wake?requestWake():releaseWake()};
+$('gateRange').oninput=e=>{S.gateManual=-e.target.value;gateDb=S.gateManual;save();updateGateUI()};
+$('recal').onclick=()=>{S.gateManual=null;save();if(running){startCalibration();toast('静かにしてください…1秒測ります')}else updateGateUI()};
+const sheet=$('settings');
+const openS=()=>{fillTuningSel();updateGateUI();sheet.showModal()};
+$('openSettings').onclick=openS;$('tuningChip').onclick=openS;$('closeSettings').onclick=()=>sheet.close();
+sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});
+/* editor */
+const ed=$('editor');
+$('editTuning').onclick=()=>{
+  const t=tuning();$('edName').value=S.custom.some(c=>c.id===t.id)?t.name:t.name+'（調整）';
+  $('edRows').innerHTML='<div class="edrow sub" style="margin-top:12px"><span></span><span>音</span><span>オクターブ</span><span>微調整(c)</span></div>'+t.n.map((m,i)=>{const o=(t.o&&t.o[i])||0;
+    return `<div class="edrow"><span>${6-i}弦</span><select data-k="n" aria-label="${6-i}弦の音">${NAMES.map((n,k)=>`<option value="${k}"${k===((m%12)+12)%12?' selected':''}>${n}</option>`).join('')}</select><select data-k="o" aria-label="${6-i}弦のオクターブ">${[1,2,3,4,5].map(k=>`<option${k===Math.floor(m/12)-1?' selected':''}>${k}</option>`).join('')}</select><input data-k="c" type="number" min="-25" max="25" step="0.5" value="${o}" aria-label="${6-i}弦の微調整（セント）"></div>`}).join('');
+  sheet.close();ed.showModal();
+};
+$('edCancel').onclick=()=>{ed.close();openS()};
+$('edSave').onclick=()=>{
+  const rows=[...$('edRows').children].slice(1);
+  const n=rows.map(r=>(+r.querySelector('[data-k=o]').value+1)*12+ +r.querySelector('[data-k=n]').value);
+  const o=rows.map(r=>Math.max(-25,Math.min(25,Math.round((+r.querySelector('[data-k=c]').value||0)*2)/2)));
+  for(let i=1;i<6;i++)if(n[i]<=n[i-1]-12){toast(`${6-i}弦の音が低すぎます`);return}
+  if(n.some(m=>hz(m+S.capo)<MIN_F)){toast('58Hzより低い音は測れません（A♯1より上に）');return}
+  const name=($('edName').value||'マイチューニング').trim().slice(0,24);
+  const ex=S.custom.find(c=>c.id===S.tuning);
+  if(ex){ex.n=n;ex.o=o;ex.name=name}else{const id='c'+Date.now();S.custom.push({id,name,n,o});S.tuning=id}
+  save();ed.close();fillTuningSel();refreshAll();toast('保存しました');
+};
+$('delTuning').onclick=()=>{if(!confirm('このマイチューニングを削除しますか？'))return;S.custom=S.custom.filter(c=>c.id!==S.tuning);S.tuning='std';save();fillTuningSel();refreshAll();toast('削除しました')};
+
+/* ============ wake lock ============ */
+let wakeLock=null;
+if(NATIVE){$('wakeInfo').textContent='アプリを開いている間'}else if(!('wakeLock' in navigator)){$('wakeInfo').textContent='この端末・ブラウザでは使えません';$('wakeSw').disabled=true;$('wakeSw').checked=false}
+async function requestWake(){if(NATIVE){nativeSend(S.wake?'wakeOn':'wakeOff');return}if(!S.wake||!('wakeLock' in navigator)||document.visibilityState!=='visible')return;try{wakeLock=await navigator.wakeLock.request('screen')}catch{}}
+function releaseWake(){if(NATIVE){nativeSend('wakeOff');return}if(wakeLock){wakeLock.release();wakeLock=null}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&running){requestWake();if(ctx&&ctx.state!=='running')ctx.resume().catch(()=>{}).finally(()=>setTimeout(()=>{if(running&&ctx.state!=='running')audioLost()},700))}});
+
+/* ============ start ============ */
+let starting=false,wasRunning=false;
+window.nativeResume=()=>{if(!running&&wasRunning&&document.visibilityState==='visible')startFlow()};
+document.addEventListener('visibilitychange',()=>{if(NATIVE&&document.visibilityState==='visible')setTimeout(window.nativeResume,300)});
+async function startFlow(){
+  if(starting||running)return;starting=true;
+  ensureCtx(); // synchronously in the tap
+  $('startErr').textContent='';$('startBtn').disabled=true;$('startLbl').textContent='準備中…';
+  try{await startAudio();$('startOv').hidden=true}
+  catch(e){$('startBtn').disabled=false;$('startLbl').textContent='もう一度試す';
+    if(view!=='tuner')document.querySelector('.tab[data-v=tuner]').click();
+    if(e.name==='NotAllowedError'&&NATIVE)$('openSet').hidden=false;
+    $('startErr').textContent=e.name==='NotAllowedError'?(NATIVE?'マイクが許可されていません。iPhoneの「設定」→「Aco Tuner」→「マイク」をオンにしてください。':'マイクが許可されていません。ブラウザの設定でこのサイトのマイクを許可してください。'):'マイクを開けませんでした（'+(e.message||e.name)+'）'}
+  finally{starting=false}
+}
+$('openSet').onclick=()=>nativeSend('openSettings');
+document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',startFlow));
+document.querySelectorAll('.tab').forEach(x=>x.tabIndex=x.getAttribute('aria-selected')==='true'?0:-1);
+syncMode();refreshAll();updateGateUI();
+if(NATIVE){document.body.classList.add('app-native');
+  // auto-start only when iOS already allows the mic; otherwise the start screen explains why first
+  if(window.MIC_STATUS==='granted')setTimeout(startFlow,250);
+  else if(window.MIC_STATUS==='denied'){$('ovText').textContent='マイクがオフになっています。iPhoneの設定でAco Tunerのマイクをオンにしてください。';$('openSet').hidden=false}
+  else $('ovText').textContent='次に出る確認で「許可」を選ぶと、すぐ測れます。音はこの端末の中だけで処理され、どこにも送られません。'}
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
